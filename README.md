@@ -14,7 +14,17 @@ Demo de um sistema de estoque pensado para mercados e varejo. Mostra o que preci
 
 É uma página única em HTML, CSS e JavaScript puro, sem build e sem servidor. Os dados de exemplo são gerados em relação à data de hoje, então os alertas de validade sempre fazem sentido. O que for alterado fica salvo no `localStorage` do navegador. O link "Restaurar dados de exemplo" volta tudo ao estado original.
 
-Para rodar localmente, basta abrir o `index.html` no navegador.
+Para rodar localmente, sirva a pasta com qualquer servidor estático, por exemplo `python3 -m http.server`, e abra `http://localhost:8000`.
+
+## Segurança
+
+- **Content Security Policy** restritiva via `<meta>`: só carrega scripts, estilos e fontes do próprio site. Não há scripts inline nem conexões externas.
+- **Sem terceiros**: as fontes (Barlow, licença SIL OFL) são servidas pelo próprio repositório. Nenhuma requisição sai para Google ou CDNs, e o `Referrer-Policy` é `no-referrer`.
+- **Proteção contra XSS**: todo texto inserido na página passa por escape de HTML.
+- **Dados do navegador validados**: o que vem do `localStorage` é checado campo a campo. Dados corrompidos ou alterados à mão são descartados.
+- **Sem backend, login ou dados pessoais**: não há segredos nem dependências no repositório.
+
+Limitação conhecida: o GitHub Pages não permite configurar cabeçalhos HTTP, então não há `frame-ancestors` ou `X-Frame-Options` contra embutir o site em iframe. Para um demo sem login e sem dados reais, o risco é baixo. Numa versão de produção com backend, esses cabeçalhos devem ser configurados no servidor.
 
 ## Próximos passos possíveis
 
