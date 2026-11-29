@@ -2,7 +2,7 @@
 
 Demo de um sistema de estoque pensado para mercados e varejo. Mostra o que precisa de atenção hoje: produtos para repor, vencendo, vencidos ou sem estoque. Também registra entradas e saídas.
 
-**Acesse o demo:** https://sirkaiki.github.io/gondola-estoque/
+**Acesse o demo:** https://sirkaiki.github.io/gandola-estoque/
 
 ## O que dá para fazer
 
