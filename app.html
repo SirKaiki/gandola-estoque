@@ -55,7 +55,7 @@
 </header>
 
 <div class="demo-bar">
-  <p>Protótipo com dados fictícios da <strong>Loja Vértice</strong>. As vendas são simuladas e tudo fica salvo só neste navegador. <button type="button" class="link" data-reset>Restaurar dados de exemplo</button> <a class="link" href="./">Sobre o Cais</a></p>
+  <p>Protótipo com dados fictícios da <strong>Loja Vértice</strong>. As vendas são simuladas e tudo fica salvo só neste navegador. <button type="button" class="link" data-acao="tour">Ver tour</button> <button type="button" class="link" data-reset>Restaurar dados de exemplo</button> <a class="link" href="./">Sobre o Cais</a></p>
 </div>
 
 <main id="view" tabindex="-1"></main>
@@ -101,6 +101,23 @@
     </div>
   </form>
 </dialog>
+
+<!-- Tour guiado -->
+<div class="tour" id="tour" hidden>
+  <div class="tour-spot" id="tour-spot"></div>
+  <section class="tour-card" id="tour-card" role="dialog" aria-modal="false" aria-labelledby="tour-title" aria-describedby="tour-text">
+    <p class="tour-step" id="tour-step"></p>
+    <h2 id="tour-title"></h2>
+    <p id="tour-text"></p>
+    <div class="tour-actions">
+      <button type="button" class="link" data-tour="pular">Pular tour</button>
+      <span class="btn-row">
+        <button type="button" class="btn quiet small" data-tour="voltar">Voltar</button>
+        <button type="button" class="btn primary small" data-tour="proximo" id="tour-next">Próximo</button>
+      </span>
+    </div>
+  </section>
+</div>
 
 <div class="tooltip" id="tooltip" role="presentation" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

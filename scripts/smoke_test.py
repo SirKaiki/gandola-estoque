@@ -32,6 +32,23 @@ with sync_playwright() as p:
         if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
             problemas.append(f"{nome}: rolagem horizontal na apresentação")
         pg.locator(".hero a.btn.primary").click(); pg.wait_for_url("**/app.html#visao-geral"); pg.wait_for_timeout(600)
+        # Tour guiado: abre na primeira visita e percorre os 5 passos
+        if not pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: tour não abriu na primeira visita")
+        for i in range(1, 6):
+            pg.wait_for_timeout(350)
+            pg.screenshot(path=f"{OUT}/{nome}-tour-{i}.png")
+            card, spot = pg.locator("#tour-card").bounding_box(), pg.locator("#tour-spot").bounding_box()
+            vh = vp["height"]
+            if card["y"] < 0 or card["y"] + card["height"] > vh or card["x"] < 0 or card["x"] + card["width"] > vp["width"]:
+                problemas.append(f"{nome}: cartão do tour fora da tela no passo {i}")
+            if spot["height"] < 40: problemas.append(f"{nome}: destaque do tour vazio no passo {i}")
+            pg.click("#tour-next")
+        pg.wait_for_timeout(300)
+        if pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: tour não fechou ao concluir")
+        pg.click("[data-acao='tour']"); pg.wait_for_timeout(200); pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
+        if pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: Esc não fechou o tour")
+        pg.reload(); pg.wait_for_timeout(500)
+        if pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: tour reapareceu depois de visto")
         pg.screenshot(path=f"{OUT}/{nome}-visao-geral.png", full_page=True)
         pg.click("#sim-btn"); pg.wait_for_timeout(400)
         pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)
