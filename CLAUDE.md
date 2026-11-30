@@ -1,0 +1,77 @@
+# Cais — contexto do projeto
+
+## O que é
+
+Protótipo de um **hub de estoque multicanal** para quem vende em marketplaces: um estoque só, sincronizado com Mercado Livre, Shopee, Amazon e site próprio. Uma venda num canal atualiza os outros na hora e evita vender o que acabou.
+
+- **Para quem:** um contato de um amigo de César (dono do repositório, conta GitHub `SirKaiki`). O contato é pragmático e tem uma grande rede no mercado digital. Ele quer ver algo funcionando antes de investir.
+- **Objetivo do demo:** convencer, já no primeiro contato com o link, de que César sabe construir um produto bem-feito. A qualidade visual e a ausência de bugs importam tanto quanto as funções.
+- **A confirmar:** o nicho exato (vendedor multicanal) veio da memória de César, e não de um briefing escrito. Mantenha o código fácil de redirecionar.
+- **Publicação:** GitHub Pages, a partir da branch `main` e da raiz. URL atual: https://sirkaiki.github.io/gandola-estoque/ (o repositório pode ser renomeado para `cais`).
+
+## Arquitetura
+
+Site estático, **sem build e sem dependências em tempo de execução**:
+
+- `index.html`: casca da aplicação (topo, navegação, diálogos).
+- `styles.css`: todos os estilos e os tokens de design em `:root`.
+- `app.js`: todo o JavaScript num IIFE, com dados de exemplo, estado, cálculos, telas, eventos e simulação.
+- `fonts/`: Schibsted Grotesk em woff2, licença OFL.
+- `favicon.svg`
+
+As telas usam roteamento por hash: `#visao-geral`, `#estoque`, `#pedidos`, `#reposicao` e `#canais`. Cada tela é uma função `viewX()` que devolve HTML. `render()` redesenha a tela atual e preserva o foco. Os eventos são delegados no `document` por meio de `data-acao`.
+
+O estado fica no `localStorage`, na chave `cais-demo-v1`. A função `seed()` gera dados determinísticos em relação à data de hoje, incluindo o pico de Black Friday e Cyber Monday. A função `clean()` valida campo a campo tudo que vem do armazenamento, e qualquer dado inválido faz voltar ao seed.
+
+Conceitos do domínio:
+- **disponível** = físico − reservado (pedidos `novo` e `separacao`)
+- **publicado no canal** = disponível − estoque de segurança, quando o canal e o anúncio estão ativos
+- **cobertura** = disponível ÷ giro diário somado dos canais
+- **situação:** sem estoque, crítico (cobertura menor que o prazo do fornecedor), repor em breve (menor que o prazo + 7 dias) e saudável
+
+## Regras que não podem ser quebradas
+
+### Segurança
+- A **CSP** está na `<meta>` do `index.html`: `script-src 'self'; style-src 'self'`. Não use scripts inline, `style="..."` em HTML gerado nem `on*=` em atributos. Para larguras dinâmicas, defina `data-w` e aplique via `el.style` no `pos()`, porque o CSSOM é permitido.
+- **Todo valor interpolado em HTML passa por `esc()`**, inclusive IDs, SKUs, números de pedido e textos de log.
+- Todo campo novo salvo no `localStorage` precisa entrar em `clean()`.
+- Sem CDNs nem requisições externas. Fontes, ícones e imagens ficam no repositório.
+- Não use `alert`, `confirm` ou `prompt`. Use `<dialog>` e `toast()`.
+
+### Design
+- Tokens em `:root`. Cores dos canais (validadas para daltonismo e não reaproveitar para outra coisa): ML `#257DE0`, Shopee `#F47230`, Amazon `#00B894`, Site `#F2A600`. Elas abaixo de 3:1 de contraste exigem rótulo visível ou tabela, que já existem.
+- Status sempre com **ícone e texto**, nunca só cor.
+- O elemento marcante é o **dock escuro** da visão geral, com a sincronização ao vivo. O resto deve ser discreto.
+- Evitar: rótulos em CAIXA ALTA, texto meta com "·", "→" em botões, fonte monoespaçada para dados e cards idênticos com sombra.
+- `font-variant-numeric: tabular-nums` deixa a vírgula e o ponto largos nesta fonte. Não aplicar.
+- Responsivo até 360 px de largura. No celular, as tabelas viram cartões (`.table-cards` com `data-label`). Respeitar `prefers-reduced-motion`.
+
+### Texto (pt-BR)
+- Usar maiúscula só no início da frase, verbos diretos e a mesma palavra para a mesma ação em todo o fluxo. Por exemplo, o botão "Receber mercadoria" gera o toast "...recebido".
+- Mensagens de erro dizem o que fazer e não pedem desculpas. Estados vazios convidam a agir.
+
+## Como testar
+
+```
+python3 -m http.server 8000
+python3 scripts/smoke_test.py http://localhost:8000/
+```
+
+O teste de fumaça (Playwright) percorre todas as telas no desktop e no celular, simula vendas, separa e envia pedidos, gera e recebe compras, pausa um canal e tenta injetar HTML pelo `localStorage`. Ele falha se aparecer erro no console, requisição externa ou HTML injetado. Rode o teste e **olhe os screenshots** em `scripts/out/` antes de dar qualquer tarefa por concluída.
+
+## Backlog — "deixar o site completão"
+
+Prioridade alta (primeiro contato com o link):
+1. **Prévia de link (Open Graph e Twitter Card).** Imagem `og.png` de 1200×630 no repositório, título, descrição e `og:url` absoluto. Testar no WhatsApp.
+2. **Página de apresentação** antes do app, com problema, solução, três números de impacto e o botão "Abrir demo". O app pode ir para `#app/...` ou `app.html`.
+3. **Tour guiado** na primeira visita, com 4 a 5 passos: venda entrando, canais atualizando, estoque, reposição e canais. Deve dar para pular e repetir.
+4. **Tema claro, escuro e automático**, com tokens próprios para o escuro. Validar as cores dos canais no fundo escuro com o validador de paleta da skill de dataviz.
+
+Prioridade média (profundidade):
+5. **Fluxo "Conectar canal" simulado** (Magalu, TikTok Shop): autorização fictícia, depois importação de anúncios com barra de progresso, depois canal ativo.
+6. **Central de alertas** (sininho): sem estoque, pedidos parados há mais de 24 h, compras atrasadas.
+7. **Kits e variações:** um anúncio "Kit" consome vários SKUs, e a disponibilidade do kit é o mínimo entre os componentes.
+8. **Importar CSV de produtos e exportar relatórios** (estoque, pedidos), gerando o arquivo no navegador.
+
+Depois, se o contato topar:
+9. PWA (instalável e offline), domínio próprio, busca rápida com Ctrl+K e backend real com integrações por API.

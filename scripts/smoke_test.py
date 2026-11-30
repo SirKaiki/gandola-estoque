@@ -1,0 +1,64 @@
+"""Teste de fumaça do Cais.
+
+Uso:
+    python3 -m http.server 8000            # em outro terminal, na raiz do repo
+    python3 scripts/smoke_test.py http://localhost:8000/
+
+Requer: pip install playwright && python3 -m playwright install chromium
+(ou defina CHROME_PATH com o caminho de um Chrome já instalado)
+Screenshots em scripts/out/. Sai com código 1 se encontrar problemas.
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+
+URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000/"
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
+os.makedirs(OUT, exist_ok=True)
+problemas = []
+
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH") or None)
+    ctx = b.new_context(locale="pt-BR", timezone_id="America/Sao_Paulo")
+    for nome, vp in [("desktop", {"width": 1440, "height": 900}), ("celular", {"width": 390, "height": 844})]:
+        pg = ctx.new_page(); pg.set_viewport_size(vp)
+        pg.on("console", lambda m, n=nome: problemas.append(f"{n} console {m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        pg.on("pageerror", lambda e, n=nome: problemas.append(f"{n} erro JS: {e}"))
+        pg.on("dialog", lambda d, n=nome: (problemas.append(f"{n} diálogo nativo: {d.message}"), d.dismiss()))
+        pg.on("request", lambda r, n=nome: problemas.append(f"{n} requisição externa: {r.url}") if not r.url.startswith(URL) and not r.url.startswith("data:") else None)
+        pg.goto(URL); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
+        pg.screenshot(path=f"{OUT}/{nome}-visao-geral.png", full_page=True)
+        pg.click("#sim-btn"); pg.wait_for_timeout(400)
+        pg.goto(URL + "#estoque"); pg.wait_for_timeout(300)
+        pg.screenshot(path=f"{OUT}/{nome}-estoque.png", full_page=True)
+        pg.locator("tr.clickable").first.click(); pg.wait_for_timeout(300)
+        pg.screenshot(path=f"{OUT}/{nome}-produto.png")
+        pg.click("#drawer [data-acao='entrada']"); pg.fill("#entrada-qtd", "50"); pg.click("#dlg-entrada button[type=submit]"); pg.wait_for_timeout(200)
+        pg.keyboard.press("Escape")
+        pg.goto(URL + "#pedidos"); pg.wait_for_timeout(300)
+        pg.screenshot(path=f"{OUT}/{nome}-pedidos.png")
+        pg.click("[data-acao='separar-todos']"); pg.click("[data-pfiltro='separacao']"); pg.locator("[data-acao='enviar']").first.click()
+        pg.goto(URL + "#reposicao"); pg.wait_for_timeout(300)
+        pg.locator("[data-acao='selecionar']").first.check(); pg.click("[data-acao='gerar-pc']"); pg.locator("[data-acao='receber']").first.click()
+        pg.screenshot(path=f"{OUT}/{nome}-reposicao.png", full_page=True)
+        pg.goto(URL + "#canais"); pg.wait_for_timeout(300)
+        pg.locator("[data-acao='canal']").first.uncheck(force=True); pg.wait_for_timeout(200)
+        pg.screenshot(path=f"{OUT}/{nome}-canais.png", full_page=True)
+        pg.close()
+
+    # Injeção via localStorage
+    pg = ctx.new_page()
+    pg.on("dialog", lambda d: (problemas.append(f"XSS executou: {d.message}"), d.dismiss()))
+    pg.goto(URL); pg.wait_for_timeout(400)
+    pg.evaluate("""() => { const s = JSON.parse(localStorage.getItem('cais-demo-v1'));
+        s.pedidos[0].numero = '<img src=x onerror=alert(1)>';
+        s.atividade[0].texto = '"><svg onload=alert(2)>';
+        localStorage.setItem('cais-demo-v1', JSON.stringify(s)); }""")
+    for v in ["", "#pedidos"]:
+        pg.goto(URL + v); pg.wait_for_timeout(300)
+        if pg.locator("#view img, #view svg[onload]").count():
+            problemas.append(f"HTML injetado renderizado em {v or 'visão geral'}")
+    b.close()
+
+if problemas:
+    print("PROBLEMAS:\n" + "\n".join(problemas)); sys.exit(1)
+print(f"OK. Screenshots em {OUT}")
