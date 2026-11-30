@@ -69,7 +69,10 @@ const ICON = {
   pausa: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.4 5.6v4.8M9.6 5.6v4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   entrada: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5 8 2.5l6 3v5l-6 3-6-3zM8 8.5v5M2 5.5l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
   envio: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h8v7h-8zM9.5 6.5h3l2 2.5V11h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>',
-  close: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
+  close: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>',
+  up: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M3.8 7.7 8 3.5l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  down: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v9.5M3.8 8.3 8 12.5l4.2-4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  flat: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>'
 };
 
 /* =========================================================
@@ -149,14 +152,20 @@ function seed() {
   }));
   const bySku = Object.fromEntries(produtos.map(p => [p.sku, p]));
 
-  // Histórico diário (faturamento por canal) de 13 a 2 dias atrás
-  const hist = {};
+  // Histórico de 13 a 2 dias atrás: unidades vendidas por dia, SKU e canal.
+  // Faturamento, pedidos, margem e mais vendidos saem daqui.
+  const vendas = {};
   for (let d = 13; d >= 2; d--) {
     const t = hoje - d * DAY;
     const wd = new Date(t).getDay();
     const fator = isBlackFridayWindow(t) * (wd === 0 ? 0.8 : wd === 6 ? 0.9 : 1);
-    hist[isoDay(t)] = Object.fromEntries(BASE_IDS.map(c => [c,
-      Math.round(produtos.reduce((s, p) => s + p.giro[c] * precoCanal(p, c) * (0.75 + r() * 0.5), 0) * fator)]));
+    const dia = {};
+    produtos.forEach(p => {
+      const u = {};
+      BASE_IDS.forEach(c => { const n = Math.floor(p.giro[c] * fator * (0.75 + r() * 0.5) + r()); if (n > 0) u[c] = n; });
+      if (Object.keys(u).length) dia[p.sku] = u;
+    });
+    vendas[isoDay(t)] = dia;
   }
 
   // Pedidos individuais de ontem e de hoje
@@ -175,7 +184,8 @@ function seed() {
     const horas = Math.max(1, (now - hoje) / HOUR);
     const nHoje = Math.round(p.giro[c] * isBlackFridayWindow(now) * (horas / 24) * 0.7 * (0.5 + r() * 0.9) + (r() < 0.25 ? 1 : 0));
     for (let i = 0; i < nHoje; i++) {
-      const t = hoje + r() * (now - hoje - 2 * MIN);
+      const ini = now - hoje > 8 * HOUR ? hoje + 7 * HOUR : hoje;
+      const t = ini + r() * (now - ini - 2 * MIN);
       pedidos.push(novoPedido(p, c, 1, t, "novo", r));
     }
   }));
@@ -224,7 +234,7 @@ function seed() {
     v: 1,
     produtos,
     pedidos: validos,
-    hist,
+    vendas,
     compras,
     atividade,
     canais: Object.fromEntries(BASE_IDS.map(c => [c, { ativo: true, sync: now - Math.floor(r() * 50) * 1000 }])),
@@ -293,9 +303,19 @@ function clean(s) {
   const pedidos = (Array.isArray(s.pedidos) ? s.pedidos : []).slice(0, 3000).filter(o =>
     o && ID_OK.test(o.id) && CH[o.canal] && STATUS_PED.includes(o.status) && time(o.t) && itensOk(o.itens) && num(o.total, 1e8) !== null
   ).map(o => ({ id: o.id, canal: o.canal, numero: txt(o.numero, 32), itens: o.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), preco: Number(i.preco) })), total: Number(o.total), status: o.status, t: time(o.t), ...(KIT[o.kit] ? { kit: o.kit } : {}) }));
-  const hist = {};
-  if (s.hist && typeof s.hist === "object") for (const [k, v] of Object.entries(s.hist).slice(0, 60)) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") hist[k] = Object.fromEntries(ALL_IDS.map(c => [c, num(v[c], 1e8) ?? 0]));
+  // Histórico de vendas: { "AAAA-MM-DD": { SKU: { canal: unidades } } }. Sem ele, volta ao seed.
+  if (!s.vendas || typeof s.vendas !== "object" || Array.isArray(s.vendas)) return null;
+  const vendas = {};
+  for (const [k, dia] of Object.entries(s.vendas).slice(0, 60)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !dia || typeof dia !== "object") continue;
+    const d = {};
+    for (const [sku, u] of Object.entries(dia).slice(0, 600)) {
+      if (!skus.has(sku) || !u || typeof u !== "object") continue;
+      const x = {};
+      for (const c of ALL_IDS) { const n = num(u[c], 1e5); if (n) x[c] = Math.round(n); }
+      d[sku] = x;
+    }
+    vendas[k] = d;
   }
   const compras = (Array.isArray(s.compras) ? s.compras : []).slice(0, 200).filter(c =>
     c && ID_OK.test(c.id) && ["aberto", "recebido"].includes(c.status) && time(c.t) && time(c.previsao) && itensOk(c.itens)
@@ -310,7 +330,7 @@ function clean(s) {
   if (s.dock && skus.has(s.dock.sku) && num(s.dock.antes) !== null && num(s.dock.depois) !== null && time(s.dock.t)) {
     dock = { pedidoId: txt(s.dock.pedidoId, 16), sku: s.dock.sku, antes: Number(s.dock.antes), depois: Number(s.dock.depois), t: time(s.dock.t), ...(KIT[s.dock.kit] ? { kit: s.dock.kit } : {}) };
   }
-  return { v: 1, produtos, pedidos, hist, compras, atividade, canais, dock };
+  return { v: 1, produtos, pedidos, vendas, compras, atividade, canais, dock };
 }
 
 function load() {
@@ -538,6 +558,8 @@ const ui = {
   filtroEstoque: "todos",
   filtroPedidos: "novo",
   tabelaGrafico: false,
+  periodo: "hoje",
+  grafico: null,
   selecao: new Set(),
   qtdCompra: {},
   drawerSku: null,
@@ -582,54 +604,344 @@ function seletorEstavel(el) {
   return null;
 }
 
-/* ---------- Visão geral ---------- */
-function viewGeral() {
+/* ---------- Visão geral: dashboard ---------- */
+const PERIODOS = { hoje: "Hoje", "7d": "7 dias", "14d": "14 dias" };
+const acum = () => ({ fat: 0, ped: 0, un: 0, marg: 0 });
+function somar(a, b) { a.fat += b.fat; a.ped += b.ped; a.un += b.un; a.marg += b.marg; return a; }
+function somarPedido(a, o) {
+  a.fat += o.total; a.ped += 1;
+  for (const i of o.itens) { const p = prod(i.sku); a.un += i.qtd; a.marg += i.preco * i.qtd * (1 - CH[o.canal].taxa) - (p ? p.custo : 0) * i.qtd; }
+  return a;
+}
+
+// 14 dias: histórico (vendas por SKU e canal) + pedidos individuais. Só canais conectados.
+function diasMetricas() {
   const hoje = startOfDay(Date.now());
-  const pedHoje = state.pedidos.filter(o => o.t >= hoje && o.status !== "cancelado");
-  const fat = pedHoje.reduce((s, o) => s + o.total, 0);
-  const margem = pedHoje.reduce((s, o) => s + o.itens.reduce((m, i) => m + i.preco * i.qtd * (1 - CH[o.canal].taxa) - prod(i.sku).custo * i.qtd, 0), 0);
-  const abertos = state.pedidos.filter(o => ABERTOS.has(o.status));
-  const emSep = abertos.filter(o => o.status === "separacao").length;
-  const risco = state.produtos.map(p => ({ p, s: situacao(p) })).filter(x => x.s.rank <= 2).sort((a, b) => a.s.rank - b.s.rank || cobertura(a.p) - cobertura(b.p));
-  const ruptura = risco.filter(x => x.s.key === "ruptura").length;
+  const dias = [], porK = {};
+  for (let d = 13; d >= 0; d--) {
+    const t = hoje - d * DAY, k = isoDay(t);
+    const dia = { t, k, tot: acum(), ch: Object.fromEntries(CH_IDS.map(c => [c, acum()])), sku: {} };
+    dias.push(dia); porK[k] = dia;
+    const v = state.vendas[k];
+    if (v) for (const [sku, u] of Object.entries(v)) {
+      const p = prod(sku);
+      if (!p) continue;
+      for (const c of CH_IDS) {
+        const n = u[c];
+        if (!n) continue;
+        const pr = precoCanal(p, c);
+        const x = { fat: n * pr, ped: n / 1.12, un: n, marg: n * (pr * (1 - CH[c].taxa) - p.custo) };
+        somar(dia.ch[c], x); somar(dia.tot, x);
+        const s = dia.sku[sku] || (dia.sku[sku] = { un: 0, fat: 0 });
+        s.un += n; s.fat += x.fat;
+      }
+    }
+  }
+  for (const o of state.pedidos) {
+    if (o.status === "cancelado") continue;
+    const dia = porK[isoDay(o.t)];
+    if (!dia || !dia.ch[o.canal]) continue;
+    somarPedido(dia.ch[o.canal], o); somarPedido(dia.tot, o);
+    for (const i of o.itens) { const s = dia.sku[i.sku] || (dia.sku[i.sku] = { un: 0, fat: 0 }); s.un += i.qtd; s.fat += i.preco * i.qtd; }
+  }
+  return dias;
+}
+function agregar(dias) {
+  const r = { tot: acum(), ch: Object.fromEntries(CH_IDS.map(c => [c, acum()])), sku: {} };
+  for (const d of dias) {
+    somar(r.tot, d.tot);
+    CH_IDS.forEach(c => somar(r.ch[c], d.ch[c]));
+    for (const [sku, s] of Object.entries(d.sku)) { const x = r.sku[sku] || (r.sku[sku] = { un: 0, fat: 0 }); x.un += s.un; x.fat += s.fat; }
+  }
+  return r;
+}
+// Compatível com a tela de canais: faturamento por dia e canal
+function serie14() {
+  return diasMetricas().map(d => ({ t: d.t, k: d.k, v: Object.fromEntries(CH_IDS.map(c => [c, d.ch[c].fat])), total: d.tot.fat }));
+}
+
+// Recorte do período escolhido e o período anterior para comparar
+function recorte(dias) {
+  const agora = Date.now(), hoje = startOfDay(agora);
+  if (ui.periodo === "hoje") {
+    const ant = acum();
+    state.pedidos.forEach(o => { if (o.status !== "cancelado" && o.t >= hoje - DAY && o.t <= agora - DAY && CH_IDS.includes(o.canal)) somarPedido(ant, o); });
+    return { sel: dias.slice(-1), atual: agregar(dias.slice(-1)), ant, comp: `ontem até ${hhmm(agora)}`, rotulo: `Hoje até ${hhmm(agora)}` };
+  }
+  const n = ui.periodo === "7d" ? 7 : 14;
+  const sel = dias.slice(-n);
+  return {
+    sel, atual: agregar(sel), ant: n === 7 ? agregar(dias.slice(0, 7)).tot : null,
+    comp: n === 7 ? "os 7 dias anteriores" : "", rotulo: `De ${ddmm(sel[0].t)} a ${ddmm(sel[sel.length - 1].t)}, com hoje até ${hhmm(agora)}`
+  };
+}
+
+const ticket = a => (a.ped >= 0.5 ? a.fat / Math.round(a.ped) : null);
+const margemPct = a => (a.fat > 0 ? a.marg / a.fat : null);
+function deltaHTML(atual, ant, comp, pontos) {
+  if (ant === null || ant === undefined || atual === null || !comp) return "";
+  let d, txt;
+  if (pontos) { d = (atual - ant) * 100; txt = `${nf.format(Math.abs(d))} ${Math.abs(d) >= 1.95 || Math.abs(d) < 0.05 ? "pontos" : "ponto"}`; }
+  else { if (!ant) return ""; d = (atual - ant) / ant * 100; txt = `${nf.format(Math.abs(Math.round(d)))}%`; }
+  if (Math.abs(d) < 0.5) return `<p class="delta"><span class="delta-v flat">${ICON.flat}Estável</span> em relação a ${esc(comp)}</p>`;
+  const up = d > 0;
+  return `<p class="delta"><span class="delta-v ${up ? "up" : "down"}">${up ? ICON.up : ICON.down}${esc(txt)} a ${up ? "mais" : "menos"}</span> que ${esc(comp)}</p>`;
+}
+// Sparkline de 14 dias; o período escolhido em destaque
+function sparkHTML(vals, nSel) {
+  const ok = vals.map(v => (v === null || !Number.isFinite(v) ? null : v));
+  const nums = ok.filter(v => v !== null);
+  if (nums.length < 2) return "";
+  const min = Math.min(...nums), max = Math.max(...nums), span = max - min || 1;
+  const pt = (v, i) => `${(i / (ok.length - 1) * 100).toFixed(1)},${(26 - (v - min) / span * 22).toFixed(1)}`;
+  const linha = idx => idx.filter(i => ok[i] !== null).map(i => pt(ok[i], i)).join(" ");
+  const todos = ok.map((_, i) => i);
+  const sel = nSel >= 2 ? todos.slice(-nSel) : [];
+  return `<svg class="spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline class="spark-all" points="${linha(todos)}" vector-effect="non-scaling-stroke"/>${sel.length ? `<polyline class="spark-sel" points="${linha(sel)}" vector-effect="non-scaling-stroke"/>` : ""}</svg>`;
+}
+
+function opsHTML() {
+  const agora = Date.now(), hoje = startOfDay(agora);
+  const n = st => state.pedidos.filter(o => o.status === st).length;
+  const parados = state.pedidos.filter(o => ABERTOS.has(o.status) && agora - o.t > DAY).length;
+  const enviadosHoje = state.atividade.filter(a => a.tipo === "envio" && a.t >= hoje).length;
+  const valor = state.produtos.reduce((s, p) => s + p.fisico * p.custo, 0);
+  const abertas = state.compras.filter(c => c.status === "aberto");
+  const atrasadas = abertas.filter(c => c.previsao < hoje).length;
+  const valorCompras = abertas.reduce((s, c) => s + c.itens.reduce((m, i) => m + i.qtd * i.custo, 0), 0);
+  const itens = [
+    ["pedidos:novo", "Para separar", nf.format(n("novo")), "pedidos novos", ""],
+    ["pedidos:separacao", "Em separação", nf.format(n("separacao")), "aguardando envio", ""],
+    ["pedidos:parados", "Parados há 24 h", nf.format(parados), parados ? "precisam de atenção" : "nenhum atrasado", parados ? "bad" : ""],
+    ["pedidos:enviado", "Enviados hoje", nf.format(enviadosHoje), "baixados do estoque", ""],
+    ["estoque", "Valor em estoque", brl0.format(valor), "a preço de custo", ""],
+    ["reposicao", "Compras a caminho", nf.format(abertas.length), atrasadas ? `${brl0.format(valorCompras)}, ${plural(atrasadas, "atrasada", "atrasadas")}` : brl0.format(valorCompras), atrasadas ? "warn" : ""]
+  ];
+  return `<section class="panel ops-panel" aria-labelledby="ops-t">
+    <h2 id="ops-t" class="sr-only">Operação agora</h2>
+    <ul class="ops">${itens.map(([ir, rot, val, nota, tom]) => `<li><button type="button" class="op" data-acao="ir" data-id="${esc(ir)}">
+      <span class="op-label">${esc(rot)}</span>
+      <span class="op-val">${tom === "bad" ? `<span class="op-ic st-bad">${ICON.crit}</span>` : tom === "warn" ? `<span class="op-ic st-warn">${ICON.warn}</span>` : ""}${esc(val)}</span>
+      <span class="op-note">${esc(nota)}</span></button></li>`).join("")}</ul>
+  </section>`;
+}
+
+function topHTML(r) {
+  const lista = Object.entries(r.sku).map(([sku, s]) => ({ p: prod(sku), ...s })).filter(x => x.p && x.un > 0).sort((a, b) => b.un - a.un || b.fat - a.fat).slice(0, 5);
+  if (!lista.length) return `<p class="empty">Nenhuma venda no período. Use Simular venda para gerar uma.</p>`;
+  const max = lista[0].un;
+  return `<ol class="rank">${lista.map(x => `<li>
+    <div class="rank-top"><button type="button" class="link rank-name" data-acao="abrir" data-id="${esc(x.p.sku)}">${esc(nomeCompleto(x.p))}</button><span class="rank-v"><strong>${plural(Math.round(x.un), "un.", "un.")}</strong> ${brl0.format(x.fat)}</span></div>
+    <div class="rank-bar"><div class="rank-fill" data-w="${(x.un / max * 100).toFixed(1)}"></div></div>
+  </li>`).join("")}</ol>`;
+}
+
+function canaisTabelaHTML(r) {
+  const tot = r.tot;
+  if (!(tot.fat > 0)) return `<p class="empty">Nenhuma venda no período. Use Simular venda para gerar uma.</p>`;
+  const linhas = CHANNELS.map(c => ({ c, a: r.ch[c.id] })).sort((x, y) => y.a.fat - x.a.fat);
+  const seg = linhas.filter(x => x.a.fat > 0).map(x => `<span class="segbar-part" data-w="${(x.a.fat / tot.fat * 100).toFixed(2)}" data-c="${x.c.id}"></span>`).join("");
+  const linha = (nome, a, c) => {
+    const tk = ticket(a), mp = margemPct(a);
+    return `<tr${c ? "" : ' class="total-row"'}>
+      <td class="span">${c ? chChip(c.id) : `<strong>${esc(nome)}</strong>`}</td>
+      <td class="num" data-label="Faturamento">${brl0.format(a.fat)}</td>
+      <td class="num" data-label="Participação">${pct.format(a.fat / tot.fat)}</td>
+      <td class="num" data-label="Pedidos">${nf.format(Math.round(a.ped))}</td>
+      <td class="num" data-label="Ticket médio">${tk === null ? "—" : brl.format(tk)}</td>
+      <td class="num" data-label="Taxas">${brl0.format(c ? a.fat * c.taxa : CH_IDS.reduce((s, id) => s + r.ch[id].fat * CH[id].taxa, 0))}</td>
+      <td class="num" data-label="Margem">${brl0.format(a.marg)}${mp === null ? "" : ` <small class="muted">${pct.format(mp)}</small>`}</td>
+    </tr>`;
+  };
+  return `<div class="segbar" role="img" aria-label="${esc(linhas.filter(x => x.a.fat > 0).map(x => `${x.c.nome} ${pct.format(x.a.fat / tot.fat)}`).join(", "))}">${seg}</div>
+    <div class="table-scroll"><table class="table table-cards ch-table">
+    <caption class="sr-only">Desempenho por canal no período</caption>
+    <thead><tr><th>Canal</th><th class="num">Faturamento</th><th class="num">Participação</th><th class="num">Pedidos</th><th class="num">Ticket médio</th><th class="num">Taxas</th><th class="num">Margem</th></tr></thead>
+    <tbody>${linhas.map(x => linha(x.c.nome, x.a, x.c)).join("")}${linha("Total", tot, null)}</tbody></table></div>`;
+}
+
+// Faturamento acumulado por hora, hoje e ontem
+function serieHoras() {
+  const agora = Date.now(), hoje = startOfDay(agora), ontem = hoje - DAY;
+  const hHoje = Array(25).fill(0), hOntem = Array(25).fill(0);
+  state.pedidos.forEach(o => {
+    if (o.status === "cancelado" || !CH_IDS.includes(o.canal)) return;
+    const base = o.t >= hoje ? hHoje : o.t >= ontem ? hOntem : null;
+    if (!base) return;
+    const h = Math.min(24, Math.floor((o.t - (o.t >= hoje ? hoje : ontem)) / HOUR) + 1);
+    base[h] += o.total;
+  });
+  for (let h = 1; h <= 24; h++) { hHoje[h] += hHoje[h - 1]; hOntem[h] += hOntem[h - 1]; }
+  const agoraH = (agora - hoje) / HOUR;
+  return { hHoje, hOntem, agoraH, atual: hHoje[Math.min(24, Math.ceil(agoraH))] };
+}
+
+function horasHTML() {
+  const s = serieHoras();
+  ui.grafico = { tipo: "horas", s };
+  const estreito = window.innerWidth < 560;
+  const W = estreito ? 340 : 640, H = estreito ? 240 : 250, L = estreito ? 52 : 64, R = 8, T = 22, B = 26;
+  const iw = W - L - R, ih = H - T - B;
+  const topo = Math.max(s.hOntem[24], s.atual, 1);
+  const step = niceStep(topo), max = Math.ceil(topo / step) * step;
+  const x = h => L + h / 24 * iw, y = v => T + ih - v / max * ih;
+  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const ontemPts = s.hOntem.map((v, h) => `${x(h).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const hMax = Math.floor(s.agoraH);
+  const hojeVals = s.hHoje.slice(0, hMax + 1).map((v, h) => [h, v]).concat([[s.agoraH, s.atual]]);
+  const hojePts = hojeVals.map(([h, v]) => `${x(h).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const ex = x(s.agoraH), ey = y(s.atual);
+  const area = `M${x(0).toFixed(1)},${y(0).toFixed(1)} L${hojePts.split(" ").join(" L")} L${ex.toFixed(1)},${y(0).toFixed(1)}Z`;
+  const ancora = ex > W * 0.72 ? "end" : "start", dx = ancora === "end" ? -8 : 8;
+  const resumo = `Faturamento acumulado hoje: ${brl0.format(s.atual)} até ${hhmm(Date.now())}. Ontem no mesmo horário: ${brl0.format(s.hOntem[Math.min(24, Math.ceil(s.agoraH))])}. Ontem no dia todo: ${brl0.format(s.hOntem[24])}.`;
+  if (ui.tabelaGrafico) {
+    const hs = [];
+    for (let h = 2; h <= 24; h += 2) hs.push(h);
+    return `<div class="table-scroll"><table class="table"><caption class="sr-only">Faturamento acumulado por hora</caption>
+      <thead><tr><th>Até</th><th class="num">Hoje</th><th class="num">Ontem</th></tr></thead>
+      <tbody>${hs.map(h => `<tr><td>${h}h</td><td class="num">${h <= Math.ceil(s.agoraH) ? brl0.format(s.hHoje[h]) : "—"}</td><td class="num">${brl0.format(s.hOntem[h])}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+  const hits = Array.from({ length: 25 }, (_, h) => `<rect class="hit" x="${(x(h) - iw / 48).toFixed(1)}" y="${T}" width="${(iw / 24).toFixed(1)}" height="${ih}" data-i="${h}"/>`).join("");
+  return `<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(resumo)}">
+    <g class="grid">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join("")}</g>
+    <g class="axis">${ticks.map(v => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(kfmt(v))}</text>`).join("")}
+      ${[0, 6, 12, 18, 24].map(h => `<text x="${x(h).toFixed(1)}" y="${H - 6}" text-anchor="${h === 0 ? "start" : h === 24 ? "end" : "middle"}">${h}h</text>`).join("")}</g>
+    <polyline class="ln-ontem" points="${ontemPts}"/>
+    <path class="area-hoje" d="${area}"/>
+    <polyline class="ln-hoje" points="${hojePts}"/>
+    <line class="xhair" x1="0" x2="0" y1="${T}" y2="${T + ih}" visibility="hidden"/>
+    <circle class="dot-hoje" cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="4"/>
+    <text class="end-lbl" x="${(ex + dx).toFixed(1)}" y="${(ey - 10).toFixed(1)}" text-anchor="${ancora}">Hoje ${esc(brl0.format(s.atual))}</text>
+    <text class="end-lbl muted-lbl" x="${(W - R).toFixed(1)}" y="${(y(s.hOntem[24]) - 10).toFixed(1)}" text-anchor="end">Ontem ${esc(brl0.format(s.hOntem[24]))}</text>
+    ${hits}
+  </svg></div>`;
+}
+
+function barrasHTML(dias) {
+  ui.grafico = { tipo: "barras", dias: dias.map(d => ({ t: d.t, k: d.k, v: Object.fromEntries(CH_IDS.map(c => [c, d.ch[c].fat])), total: d.tot.fat })) };
+  const lista = ui.grafico.dias;
+  const estreito = window.innerWidth < 560;
+  const W = estreito ? 340 : 640, H = estreito ? 240 : 250, L = estreito ? 52 : 64, R = 4, T = 8, B = 26;
+  const topo = Math.max(...lista.map(d => d.total), 1);
+  const step = niceStep(topo), max = Math.ceil(topo / step) * step;
+  const iw = W - L - R, ih = H - T - B, bw = iw / lista.length, barW = Math.min(24, bw * 0.62);
+  const y = v => T + ih - (v / max) * ih;
+  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const hojeK = isoDay(Date.now());
+  const rot = d => (d.k === hojeK ? "Hoje" : ddmm(d.t));
+  if (ui.tabelaGrafico) {
+    return `<div class="table-scroll"><table class="table"><caption class="sr-only">Faturamento por canal e por dia</caption>
+      <thead><tr><th>Dia</th>${CHANNELS.map(c => `<th class="num">${esc(c.nome)}</th>`).join("")}<th class="num">Total</th></tr></thead>
+      <tbody>${lista.slice().reverse().map(d => `<tr><td>${esc(rot(d))}</td>${CH_IDS.map(c => `<td class="num">${brl0.format(d.v[c])}</td>`).join("")}<td class="num"><strong>${brl0.format(d.total)}</strong></td></tr>`).join("")}</tbody></table></div>`;
+  }
+  const cols = lista.map((d, i) => {
+    const x = L + i * bw + (bw - barW) / 2;
+    let base = T + ih;
+    const ativos = CH_IDS.filter(c => d.v[c] > 0);
+    const segs = ativos.map((c, j) => {
+      const h = (d.v[c] / max) * ih, top = base - h, isTop = j === ativos.length - 1, gap = isTop ? 0 : 2;
+      const hh = Math.max(0, h - gap), yy = top + gap;
+      base = top;
+      if (hh <= 0) return "";
+      if (isTop) {
+        const r = Math.min(4, hh, barW / 2);
+        return `<path class="seg-${c}" d="M${x.toFixed(1)} ${(yy + hh).toFixed(1)}V${(yy + r).toFixed(1)}Q${x.toFixed(1)} ${yy.toFixed(1)} ${(x + r).toFixed(1)} ${yy.toFixed(1)}H${(x + barW - r).toFixed(1)}Q${(x + barW).toFixed(1)} ${yy.toFixed(1)} ${(x + barW).toFixed(1)} ${(yy + r).toFixed(1)}V${(yy + hh).toFixed(1)}Z"/>`;
+      }
+      return `<rect class="seg-${c}" x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${barW.toFixed(1)}" height="${hh.toFixed(1)}"/>`;
+    }).join("");
+    const salto = lista.length <= 7 ? 1 : estreito ? 3 : 2;
+    const lab = (lista.length - 1 - i) % salto === 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(rot(d))}</text>` : "";
+    return `<g class="col" data-i="${i}">${segs}<rect class="hit" x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ih}" data-i="${i}"/></g><g class="axis">${lab}</g>`;
+  }).join("");
+  const total = lista.reduce((s, d) => s + d.total, 0);
+  const pico = lista.reduce((a, b) => (b.total > a.total ? b : a));
+  const resumo = `Faturamento de ${rot(lista[0])} a ${rot(lista[lista.length - 1])}: ${brl0.format(total)}. ` + CHANNELS.map(c => `${c.nome} ${pct.format(lista.reduce((s, d) => s + d.v[c.id], 0) / (total || 1))}`).join(", ") + `. Maior dia: ${rot(pico)}, ${brl0.format(pico.total)}.`;
+  return `<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(resumo)}">
+    <g class="grid">${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join("")}</g>
+    <g class="axis">${ticks.map(v => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(kfmt(v))}</text>`).join("")}</g>${cols}</svg></div>`;
+}
+
+function viewGeral() {
+  const dias = diasMetricas();
+  const rc = recorte(dias);
+  const r = rc.atual, a = r.tot, ant = rc.ant;
+  const nSel = rc.sel.length;
+  const risco = state.produtos.map(p => ({ p, s: situacao(p) })).filter(x => x.s.rank <= 2).sort((x, y) => x.s.rank - y.s.rank || cobertura(x.p) - cobertura(y.p));
   const dataLonga = cap(new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
+  const tk = ticket(a), mp = margemPct(a);
+  const kpis = [
+    ["Faturamento", brl.format(a.fat), deltaHTML(a.fat, ant && ant.fat, rc.comp), sparkHTML(dias.slice(0, -1).map(d => d.tot.fat), nSel - 1)],
+    ["Pedidos", nf.format(Math.round(a.ped)), deltaHTML(Math.round(a.ped), ant && Math.round(ant.ped), rc.comp), sparkHTML(dias.slice(0, -1).map(d => d.tot.ped), nSel - 1)],
+    ["Ticket médio", tk === null ? "—" : brl.format(tk), deltaHTML(tk, ant && ticket(ant), rc.comp), sparkHTML(dias.map(d => ticket(d.tot)), nSel)],
+    ["Margem após custo e taxas", mp === null ? "—" : pct.format(mp), deltaHTML(mp, ant && margemPct(ant), rc.comp, true), sparkHTML(dias.map(d => margemPct(d.tot)), nSel)]
+  ];
+  const tituloGraf = ui.periodo === "hoje" ? "Faturamento acumulado por hora" : "Faturamento por canal";
+  const legenda = ui.periodo === "hoje"
+    ? `<div class="legend"><span class="lkey"><i class="lk lk-hoje" aria-hidden="true"></i>Hoje</span><span class="lkey"><i class="lk lk-ontem" aria-hidden="true"></i>Ontem</span></div>`
+    : `<div class="legend">${CHANNELS.map(c => chChip(c.id)).join("")}</div>`;
+  const grafico = ui.periodo === "hoje" ? horasHTML() : barrasHTML(rc.sel);
 
   return `
   <div class="page-head">
     <div><h1>Visão geral</h1><p>${esc(dataLonga)}. Um estoque só, publicado em ${plural(CH_IDS.filter(c => state.canais[c].ativo).length, "canal", "canais")}.</p></div>
   </div>
   ${dockHTML()}
-  <dl class="kpis">
-    <div class="kpi"><dt>Faturamento hoje</dt><dd>${brl.format(fat)}<span class="kpi-note">${plural(pedHoje.length, "pedido", "pedidos")} em todos os canais</span></dd></div>
-    <div class="kpi"><dt>Margem hoje</dt><dd>${fat ? pct.format(margem / fat) : "—"}<span class="kpi-note">${brl.format(margem)} após custo e taxas</span></dd></div>
-    <div class="kpi"><dt>Pedidos para enviar</dt><dd>${abertos.length}<span class="kpi-note">${plural(emSep, "já em separação", "já em separação")}</span></dd></div>
-    <div class="kpi"><dt>Produtos em risco</dt><dd>${risco.length}<span class="kpi-note">${ruptura ? `${plural(ruptura, "sem estoque", "sem estoque")}` : "Nenhum sem estoque"}</span></dd></div>
-  </dl>
-  <div class="grid-main">
-    <section class="panel" aria-labelledby="graf-t">
-      <div class="panel-head">
-        <div><h2 id="graf-t">Faturamento por canal</h2><p>Últimos 14 dias</p></div>
-        <div class="legend">${CHANNELS.map(c => chChip(c.id)).join("")}</div>
-      </div>
-      <div class="panel-body">${chartHTML()}</div>
-    </section>
-    <div class="stack">
-      <section class="panel" aria-labelledby="risco-t">
-        <div class="panel-head"><div><h2 id="risco-t">Precisam de atenção</h2><p>Pelo ritmo de vendas de todos os canais</p></div></div>
-        <div class="panel-body">
-          ${risco.length ? `<ul class="list">${risco.slice(0, 5).map(({ p, s }) => `
-            <li><div><button type="button" class="link li-title" data-acao="abrir" data-id="${esc(p.sku)}">${esc(nomeCompleto(p))}</button>
-            <div class="li-meta">${plural(disponivel(p), "unidade disponível", "unidades disponíveis")}${emTransito(p.sku) ? `, ${nf.format(emTransito(p.sku))} a caminho` : ""}</div></div>
-            ${statusChip(s)}</li>`).join("")}</ul>
-            <p class="note"><a href="#reposicao">Ver sugestões de reposição</a></p>` : `<p class="empty">Todos os produtos cobrem o prazo dos fornecedores.</p>`}
+  ${opsHTML()}
+  <section class="sales" aria-labelledby="vendas-t">
+    <div class="filter-row">
+      <h2 id="vendas-t">Vendas</h2>
+      <div class="seg" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, l]) => `<button type="button" data-acao="periodo" data-id="${k}" aria-pressed="${ui.periodo === k}">${l}</button>`).join("")}</div>
+      <p class="filter-note">${esc(rc.rotulo)}</p>
+    </div>
+    <dl class="kpis">${kpis.map(([rot, val, delta, spark]) => `<div class="kpi"><dt>${esc(rot)}</dt><dd><span class="kpi-v">${val}</span>${delta || (ui.periodo === "14d" ? `<p class="delta">Todo o histórico disponível</p>` : "")}${spark}</dd></div>`).join("")}</dl>
+    <div class="grid-main">
+      <section class="panel" aria-labelledby="graf-t">
+        <div class="panel-head">
+          <div><h2 id="graf-t">${tituloGraf}</h2><p>${ui.periodo === "hoje" ? "Comparado com ontem, hora a hora" : esc(PERIODOS[ui.periodo])}</p></div>
+          ${legenda}
         </div>
+        <div class="panel-body"><div class="chart-wrap">${grafico}
+          <div class="chart-foot"><span class="chart-total">${ui.periodo === "hoje" ? `Hoje até agora: <strong>${brl0.format(a.fat)}</strong>.` : `Total no período: <strong>${brl0.format(a.fat)}</strong>.`}</span>
+          <button type="button" class="btn quiet small" data-acao="tabela-grafico">${ui.tabelaGrafico ? "Ver gráfico" : "Ver tabela"}</button></div>
+        </div></div>
       </section>
-      <section class="panel" aria-labelledby="ativ-t">
-        <div class="panel-head"><div><h2 id="ativ-t">Sincronizações recentes</h2><p>O que o Cais fez nos canais por você</p></div></div>
-        <div class="panel-body">${feedHTML(6)}</div>
+      <section class="panel" aria-labelledby="top-t">
+        <div class="panel-head"><div><h2 id="top-t">Mais vendidos</h2><p>Unidades no período, somando kits e avulsos</p></div></div>
+        <div class="panel-body">${topHTML(r)}</div>
       </section>
     </div>
+    <section class="panel spaced" aria-labelledby="chd-t">
+      <div class="panel-head"><div><h2 id="chd-t">Desempenho por canal</h2><p>Participação no faturamento, ticket médio e margem depois das taxas de cada canal</p></div></div>
+      <div class="panel-body">${canaisTabelaHTML(r)}</div>
+    </section>
+  </section>
+  <div class="grid-2 spaced">
+    <section class="panel" aria-labelledby="risco-t">
+      <div class="panel-head"><div><h2 id="risco-t">Precisam de atenção</h2><p>Pelo ritmo de vendas de todos os canais</p></div></div>
+      <div class="panel-body">
+        ${risco.length ? `<ul class="list">${risco.slice(0, 5).map(({ p, s }) => `
+          <li><div><button type="button" class="link li-title" data-acao="abrir" data-id="${esc(p.sku)}">${esc(nomeCompleto(p))}</button>
+          <div class="li-meta">${plural(disponivel(p), "unidade disponível", "unidades disponíveis")}${emTransito(p.sku) ? `, ${nf.format(emTransito(p.sku))} a caminho` : ""}</div></div>
+          ${statusChip(s)}</li>`).join("")}</ul>
+          <p class="note"><a href="#reposicao">Ver sugestões de reposição</a></p>` : `<p class="empty">Todos os produtos cobrem o prazo dos fornecedores.</p>`}
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="ativ-t">
+      <div class="panel-head"><div><h2 id="ativ-t">Sincronizações recentes</h2><p>O que o Cais fez nos canais por você</p></div></div>
+      <div class="panel-body">${feedHTML(6)}</div>
+    </section>
   </div>`;
+}
+
+function irPara(dest) {
+  const [tipo, arg] = String(dest).split(":");
+  if (tipo === "produto") { abrirProduto(arg); return; }
+  if (tipo === "pedidos") {
+    ui.filtroPedidos = ["novo", "separacao", "parados", "enviado", "todos"].includes(arg) ? arg : "todos";
+    if (ui.view === "pedidos") render(); else location.hash = "pedidos";
+    return;
+  }
+  if (["estoque", "reposicao", "canais"].includes(tipo)) location.hash = tipo;
 }
 
 function dockHTML() {
@@ -681,20 +993,6 @@ function dockHTML() {
   </section>`;
 }
 
-function serie14() {
-  const hoje = startOfDay(Date.now());
-  const dias = [];
-  for (let d = 13; d >= 0; d--) {
-    const t = hoje - d * DAY;
-    const k = isoDay(t);
-    const v = Object.fromEntries(CH_IDS.map(c => [c, 0]));
-    if (state.hist[k]) CH_IDS.forEach(c => { v[c] += state.hist[k][c] || 0; });
-    state.pedidos.forEach(o => { if (o.status !== "cancelado" && isoDay(o.t) === k && o.canal in v) v[o.canal] += o.total; });
-    dias.push({ t, k, v, total: CH_IDS.reduce((s, c) => s + v[c], 0) });
-  }
-  return dias;
-}
-
 function niceStep(v) {
   const raw = Math.max(v, 1) / 4;
   const p = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -702,61 +1000,6 @@ function niceStep(v) {
   return 10 * p;
 }
 const kfmt = v => v >= 1000 ? `R$ ${nf.format(v / 1000)} mil` : `R$ ${nf.format(v)}`;
-
-function chartHTML() {
-  const dias = serie14();
-  const estreito = window.innerWidth < 560;
-  const W = estreito ? 340 : 640, H = estreito ? 240 : 250, L = estreito ? 52 : 64, R = 4, T = 8, B = 26;
-  const step = niceStep(Math.max(...dias.map(d => d.total)));
-  const max = Math.ceil(Math.max(...dias.map(d => d.total)) / step) * step || step;
-  const iw = W - L - R, ih = H - T - B;
-  const bw = iw / dias.length;
-  const barW = Math.min(30, bw * 0.62);
-  const y = v => T + ih - (v / max) * ih;
-  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
-  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join("");
-  const ylab = ticks.map(v => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(kfmt(v))}</text>`).join("");
-  const cols = dias.map((d, i) => {
-    const x = L + i * bw + (bw - barW) / 2;
-    let base = T + ih;
-    const ativos = CH_IDS.filter(c => d.v[c] > 0);
-    const segs = ativos.map((c, j) => {
-      const h = (d.v[c] / max) * ih;
-      const top = base - h;
-      const isTop = j === ativos.length - 1;
-      const gap = isTop ? 0 : 2;
-      const hh = Math.max(0, h - gap);
-      const yy = top + gap;
-      base = top;
-      if (hh <= 0) return "";
-      if (isTop) {
-        const r = Math.min(4, hh, barW / 2);
-        return `<path class="seg-${c}" d="M${x.toFixed(1)} ${(yy + hh).toFixed(1)}V${(yy + r).toFixed(1)}Q${x.toFixed(1)} ${yy.toFixed(1)} ${(x + r).toFixed(1)} ${yy.toFixed(1)}H${(x + barW - r).toFixed(1)}Q${(x + barW).toFixed(1)} ${yy.toFixed(1)} ${(x + barW).toFixed(1)} ${(yy + r).toFixed(1)}V${(yy + hh).toFixed(1)}Z"/>`;
-      }
-      return `<rect class="seg-${c}" x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${barW.toFixed(1)}" height="${hh.toFixed(1)}"/>`;
-    }).join("");
-    const salto = estreito ? 3 : 2;
-    const showLabel = (dias.length - 1 - i) % salto === 0;
-    const lab = showLabel ? `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${i === dias.length - 1 ? "Hoje" : esc(ddmm(d.t))}</text>` : "";
-    return `<g class="col" data-i="${i}">${segs}<rect class="hit" x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ih}" data-i="${i}"/></g><g class="axis">${lab}</g>`;
-  }).join("");
-  const total = dias.reduce((s, d) => s + d.total, 0);
-  const porCanal = CHANNELS.map(c => ({ c, v: dias.reduce((s, d) => s + d.v[c.id], 0) }));
-  const pico = dias.reduce((a, b) => (b.total > a.total ? b : a));
-  const resumo = `Faturamento dos últimos 14 dias: ${brl0.format(total)}. ` + porCanal.map(x => `${x.c.nome} ${pct.format(x.v / total)}`).join(", ") + `. Maior dia: ${ddmm(pico.t)}, ${brl0.format(pico.total)}.`;
-
-  const tabela = `<div class="table-scroll"><table class="table"><caption class="sr-only">Faturamento por canal e por dia</caption>
-    <thead><tr><th>Dia</th>${CHANNELS.map(c => `<th class="num">${esc(c.nome)}</th>`).join("")}<th class="num">Total</th></tr></thead>
-    <tbody>${dias.slice().reverse().map(d => `<tr><td>${d.k === isoDay(Date.now()) ? "Hoje" : esc(ddmm(d.t))}</td>${CH_IDS.map(c => `<td class="num">${brl0.format(d.v[c])}</td>`).join("")}<td class="num"><strong>${brl0.format(d.total)}</strong></td></tr>`).join("")}</tbody></table></div>`;
-
-  return `<div class="chart-wrap">
-    ${ui.tabelaGrafico ? tabela : `<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(resumo)}"><g class="grid">${grid}</g><g class="axis">${ylab}</g>${cols}</svg></div>`}
-    <div class="chart-foot">
-      <span class="chart-total">Total no período: <strong>${brl0.format(total)}</strong>. Maior dia: ${esc(ddmm(pico.t))}.</span>
-      <button type="button" class="btn quiet small" data-acao="tabela-grafico">${ui.tabelaGrafico ? "Ver gráfico" : "Ver tabela"}</button>
-    </div>
-  </div>`;
-}
 
 function feedHTML(n) {
   const itens = state.atividade.slice(0, n);
@@ -900,9 +1143,12 @@ function renderDrawer() {
 
 /* ---------- Pedidos ---------- */
 function viewPedidos() {
-  const grupos = { novo: "Para separar", separacao: "Em separação", enviado: "Enviados", todos: "Todos" };
-  const cont = k => k === "todos" ? state.pedidos.length : state.pedidos.filter(o => o.status === k).length;
-  const lista = state.pedidos.filter(o => ui.filtroPedidos === "todos" || o.status === ui.filtroPedidos).slice(0, 150);
+  const grupos = { novo: "Para separar", separacao: "Em separação", parados: "Parados há 24 h", enviado: "Enviados", todos: "Todos" };
+  const agora = Date.now();
+  const passa = k => o => k === "todos" || (k === "parados" ? ABERTOS.has(o.status) && agora - o.t > DAY : o.status === k);
+  const cont = k => state.pedidos.filter(passa(k)).length;
+  if (!grupos[ui.filtroPedidos]) ui.filtroPedidos = "novo";
+  const lista = state.pedidos.filter(passa(ui.filtroPedidos)).slice(0, 150);
   const stCls = { novo: "st-neutral", separacao: "st-warn", enviado: "st-good", cancelado: "st-bad" };
   const stLbl = { novo: "Para separar", separacao: "Em separação", enviado: "Enviado", cancelado: "Cancelado" };
   const stIco = { novo: ICON.dot, separacao: ICON.warn, enviado: ICON.good, cancelado: ICON.bad };
@@ -931,7 +1177,7 @@ function viewPedidos() {
     <div class="toolbar"><div class="seg" role="group" aria-label="Filtrar pedidos">${Object.entries(grupos).map(([k, l]) => `<button type="button" data-pfiltro="${k}" aria-pressed="${ui.filtroPedidos === k}">${l} <span class="n">${cont(k)}</span></button>`).join("")}</div></div>
     ${rows ? `<div class="table-scroll"><table class="table table-cards">
       <thead><tr><th>Pedido</th><th>Itens</th><th class="num">Total</th><th>Recebido</th><th>Situação</th><th><span class="sr-only">Ações</span></th></tr></thead>
-      <tbody>${rows}</tbody></table></div>` : `<p class="empty">${ui.filtroPedidos === "novo" ? "Nenhum pedido esperando separação. Use Simular venda para gerar um." : "Nenhum pedido neste filtro."}</p>`}
+      <tbody>${rows}</tbody></table></div>` : `<p class="empty">${ui.filtroPedidos === "novo" ? "Nenhum pedido esperando separação. Use Simular venda para gerar um." : ui.filtroPedidos === "parados" ? "Nenhum pedido parado. Tudo que entrou está andando dentro de 24 h." : "Nenhum pedido neste filtro."}</p>`}
   </section>`;
 }
 
@@ -1044,25 +1290,39 @@ function pos(root = $("#view")) {
 const tip = $("#tooltip");
 function bindChart() {
   const chart = $("#chart");
-  if (!chart) return;
-  const dias = serie14();
-  const show = (i, x, y) => {
-    const d = dias[i];
-    tip.innerHTML = `<strong>${i === dias.length - 1 ? "Hoje" : esc(cap(new Date(d.t).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })))}</strong>` +
+  if (!chart || !ui.grafico) return;
+  const g = ui.grafico;
+  const linha = (key, nome, valor) => `<div class="tt-row">${key}<strong>${esc(valor)}</strong></div>`.replace("%N%", esc(nome));
+  const conteudo = i => {
+    if (g.tipo === "horas") {
+      const h = i, s = g.s;
+      const hoje = h <= Math.ceil(s.agoraH) ? brl0.format(s.hHoje[Math.min(h, 24)]) : "Ainda não chegou";
+      return `<strong>Até ${h}h</strong>` +
+        linha('<span class="lkey"><i class="lk lk-hoje" aria-hidden="true"></i>%N%</span>', "Hoje", hoje) +
+        linha('<span class="lkey"><i class="lk lk-ontem" aria-hidden="true"></i>%N%</span>', "Ontem", brl0.format(s.hOntem[h]));
+    }
+    const d = g.dias[i];
+    return `<strong>${d.k === isoDay(Date.now()) ? "Hoje" : esc(cap(new Date(d.t).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })))}</strong>` +
       CHANNELS.slice().reverse().map(c => `<div class="tt-row">${chChip(c.id)}<span>${brl0.format(d.v[c.id])}</span></div>`).join("") +
       `<div class="tt-row tt-total"><span>Total</span><span>${brl0.format(d.total)}</span></div>`;
+  };
+  const xh = $(".xhair", chart);
+  const show = (el, x, y) => {
+    const i = +el.dataset.i;
+    tip.innerHTML = conteudo(i);
     tip.hidden = false;
     const r = tip.getBoundingClientRect();
     let left = x + 14, top = y - r.height / 2;
     if (left + r.width > window.innerWidth - 8) left = x - r.width - 14;
     top = Math.max(8, Math.min(top, window.innerHeight - r.height - 8));
     tip.style.left = left + "px"; tip.style.top = top + "px";
-    $$(".col", chart).forEach(g => g.classList.toggle("dim", g.dataset.i !== String(i)));
+    if (xh) { const cx = +el.getAttribute("x") + +el.getAttribute("width") / 2; xh.setAttribute("x1", cx); xh.setAttribute("x2", cx); xh.setAttribute("visibility", "visible"); }
+    else $$(".col", chart).forEach(c => c.classList.toggle("dim", c.dataset.i !== String(i)));
   };
-  const hide = () => { tip.hidden = true; $$(".col", chart).forEach(g => g.classList.remove("dim")); };
+  const hide = () => { tip.hidden = true; if (xh) xh.setAttribute("visibility", "hidden"); $$(".col", chart).forEach(c => c.classList.remove("dim")); };
   $$(".hit", chart).forEach(h => {
-    h.addEventListener("pointermove", e => show(+h.dataset.i, e.clientX, e.clientY));
-    h.addEventListener("pointerdown", e => show(+h.dataset.i, e.clientX, e.clientY));
+    h.addEventListener("pointermove", e => show(h, e.clientX, e.clientY));
+    h.addEventListener("pointerdown", e => show(h, e.clientX, e.clientY));
   });
   chart.addEventListener("pointerleave", hide);
 }
@@ -1084,6 +1344,8 @@ document.addEventListener("click", e => {
   switch (el.dataset.acao) {
     case "abrir": abrirProduto(id); break;
     case "tour": tourIniciar(); break;
+    case "periodo": if (PERIODOS[id]) { ui.periodo = id; render(); } break;
+    case "ir": irPara(id); break;
     case "conectar": conectarAbrir(id); break;
     case "alertas": alertasAbrir($("#alert-panel").hidden); break;
     case "alerta-ir": alertaIr(id); break;
@@ -1378,7 +1640,7 @@ function alertas() {
     lista.push({
       nivel: 1, icon: ICON.crit, cls: "st-bad", titulo: `${plural(parados.length, "pedido parado", "pedidos parados")} há mais de 24 h`,
       texto: `${parados.slice(0, 3).map(o => `${CH[o.canal].nome} ${o.numero}`).join(", ")}${parados.length > 3 ? " e outros" : ""}. O mais antigo entrou há ${h} h.`,
-      acao: "Ver pedidos", ir: `pedidos:${parados.every(o => o.status === "separacao") ? "separacao" : "todos"}`
+      acao: "Ver pedidos parados", ir: "pedidos:parados"
     });
   }
   state.compras.filter(c => c.status === "aberto" && c.previsao < hoje).forEach(c => {
@@ -1412,10 +1674,7 @@ function alertasAbrir(abrir) {
 }
 function alertaIr(dest) {
   alertasAbrir(false);
-  const [tipo, arg] = dest.split(":");
-  if (tipo === "produto") abrirProduto(arg);
-  else if (tipo === "pedidos") { ui.filtroPedidos = arg === "separacao" ? "separacao" : "todos"; if (ui.view === "pedidos") render(); else location.hash = "pedidos"; }
-  else if (tipo === "reposicao") location.hash = "reposicao";
+  irPara(dest);
 }
 document.addEventListener("click", e => { if (!$("#alert-panel").hidden && !e.target.closest(".alerts")) alertasAbrir(false); });
 document.addEventListener("keydown", e => {

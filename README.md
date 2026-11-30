@@ -8,7 +8,7 @@ Protótipo de um hub de estoque multicanal. O vendedor mantém **um estoque só*
 
 - **Apresentação** (raiz do site): o problema, a solução e o botão para abrir a demo, que fica em `app.html`. Na primeira visita, um tour de cinco passos mostra o essencial.
 
-- **Visão geral**: a última venda e o estoque sendo atualizado nos quatro canais, faturamento e margem do dia já descontadas as taxas, faturamento por canal nos últimos 14 dias, produtos em risco e o histórico de sincronizações.
+- **Visão geral**: a última venda e o estoque sendo atualizado em todos os canais; a operação de agora (pedidos por etapa, parados, valor em estoque, compras); e um painel de vendas com período (hoje, 7 ou 14 dias) que mostra faturamento, pedidos, ticket médio e margem comparados com o período anterior, o faturamento por hora contra ontem ou por canal e por dia, os mais vendidos e o desempenho de cada canal depois das taxas.
 - **Estoque**: físico, reservado (vendido e ainda não enviado), disponível e cobertura em dias pelo ritmo de venda somado dos canais. No detalhe do produto aparecem o preço e o lucro por canal, o estoque de segurança e a opção de ligar ou desligar o anúncio em cada canal.
 - **Pedidos**: fila única com os pedidos de todos os canais. Ao marcar um pedido como enviado, o sistema dá baixa no estoque físico. Ao cancelar, as unidades voltam para os anúncios.
 - **Reposição**: sugestões de compra pelo giro e pelo prazo de cada fornecedor, descontando o que já está a caminho. Gera um pedido de compra por fornecedor, e ao receber a mercadoria o estoque e os anúncios são atualizados.
