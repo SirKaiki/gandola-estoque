@@ -12,6 +12,7 @@ import os, sys
 from playwright.sync_api import sync_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000/"
+APP = URL + "app.html"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(OUT, exist_ok=True)
 problemas = []
@@ -25,22 +26,27 @@ with sync_playwright() as p:
         pg.on("pageerror", lambda e, n=nome: problemas.append(f"{n} erro JS: {e}"))
         pg.on("dialog", lambda d, n=nome: (problemas.append(f"{n} diálogo nativo: {d.message}"), d.dismiss()))
         pg.on("request", lambda r, n=nome: problemas.append(f"{n} requisição externa: {r.url}") if not r.url.startswith(URL) and not r.url.startswith("data:") else None)
-        pg.goto(URL); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
+        # Página de apresentação
+        pg.goto(URL); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(400)
+        pg.screenshot(path=f"{OUT}/{nome}-apresentacao.png", full_page=True)
+        if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
+            problemas.append(f"{nome}: rolagem horizontal na apresentação")
+        pg.locator(".hero a.btn.primary").click(); pg.wait_for_url("**/app.html#visao-geral"); pg.wait_for_timeout(600)
         pg.screenshot(path=f"{OUT}/{nome}-visao-geral.png", full_page=True)
         pg.click("#sim-btn"); pg.wait_for_timeout(400)
-        pg.goto(URL + "#estoque"); pg.wait_for_timeout(300)
+        pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-estoque.png", full_page=True)
         pg.locator("tr.clickable").first.click(); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-produto.png")
         pg.click("#drawer [data-acao='entrada']"); pg.fill("#entrada-qtd", "50"); pg.click("#dlg-entrada button[type=submit]"); pg.wait_for_timeout(200)
         pg.keyboard.press("Escape")
-        pg.goto(URL + "#pedidos"); pg.wait_for_timeout(300)
+        pg.goto(APP + "#pedidos"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-pedidos.png")
         pg.click("[data-acao='separar-todos']"); pg.click("[data-pfiltro='separacao']"); pg.locator("[data-acao='enviar']").first.click()
-        pg.goto(URL + "#reposicao"); pg.wait_for_timeout(300)
+        pg.goto(APP + "#reposicao"); pg.wait_for_timeout(300)
         pg.locator("[data-acao='selecionar']").first.check(); pg.click("[data-acao='gerar-pc']"); pg.locator("[data-acao='receber']").first.click()
         pg.screenshot(path=f"{OUT}/{nome}-reposicao.png", full_page=True)
-        pg.goto(URL + "#canais"); pg.wait_for_timeout(300)
+        pg.goto(APP + "#canais"); pg.wait_for_timeout(300)
         pg.locator("[data-acao='canal']").first.uncheck(force=True); pg.wait_for_timeout(200)
         pg.screenshot(path=f"{OUT}/{nome}-canais.png", full_page=True)
         pg.close()
@@ -48,15 +54,20 @@ with sync_playwright() as p:
     # Injeção via localStorage
     pg = ctx.new_page()
     pg.on("dialog", lambda d: (problemas.append(f"XSS executou: {d.message}"), d.dismiss()))
-    pg.goto(URL); pg.wait_for_timeout(400)
+    pg.goto(APP); pg.wait_for_timeout(400)
     pg.evaluate("""() => { const s = JSON.parse(localStorage.getItem('cais-demo-v1'));
         s.pedidos[0].numero = '<img src=x onerror=alert(1)>';
         s.atividade[0].texto = '"><svg onload=alert(2)>';
         localStorage.setItem('cais-demo-v1', JSON.stringify(s)); }""")
     for v in ["", "#pedidos"]:
-        pg.goto(URL + v); pg.wait_for_timeout(300)
+        pg.goto(APP + v); pg.wait_for_timeout(300)
         if pg.locator("#view img, #view svg[onload]").count():
             problemas.append(f"HTML injetado renderizado em {v or 'visão geral'}")
+    # Links antigos (/#estoque) vão para o app
+    pg = ctx.new_page(); pg.goto(URL + "#estoque"); pg.wait_for_timeout(400)
+    if not pg.url.endswith("app.html#estoque"): problemas.append(f"Link antigo não redirecionou: {pg.url}")
+    pg.close()
+
     # Prévia de link (Open Graph e Twitter Card)
     pg = ctx.new_page(); pg.goto(URL)
     meta = pg.evaluate("""() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"]')]
