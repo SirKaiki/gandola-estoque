@@ -58,13 +58,34 @@ with sync_playwright() as p:
         pg.locator("[data-acao='alerta-ir']", has_text="Ver pedidos").click(); pg.wait_for_timeout(300)
         if not pg.url.endswith("#pedidos") or not pg.locator("#alert-panel").is_hidden(): problemas.append(f"{nome}: 'Ver pedidos' não levou aos pedidos")
         pg.goto(APP + "#visao-geral"); pg.wait_for_timeout(300)
+        # Dashboard: período, indicadores, gráficos, canais, mais vendidos, operação
+        for per in ["hoje", "7d", "14d"]:
+            pg.click(f"[data-acao='periodo'][data-id='{per}']"); pg.wait_for_timeout(250)
+            pg.screenshot(path=f"{OUT}/{nome}-dash-{per}.png", full_page=True)
+            if pg.locator(".kpis .kpi").count() != 4: problemas.append(f"{nome}: dashboard {per} sem os 4 indicadores")
+            if pg.locator(".ch-table tbody tr").count() < 2: problemas.append(f"{nome}: tabela de canais vazia em {per}")
+            if not pg.locator(".rank li").count(): problemas.append(f"{nome}: mais vendidos vazio em {per}")
+            if per != "14d" and not pg.locator(".kpis .delta-v").count(): problemas.append(f"{nome}: sem comparação com o período anterior em {per}")
+            esperado = ".ln-hoje" if per == "hoje" else ".col"
+            if not pg.locator(f"#chart {esperado}").count(): problemas.append(f"{nome}: gráfico errado em {per}")
+        pg.click("[data-acao='periodo'][data-id='hoje']"); pg.wait_for_timeout(200)
+        pg.locator("#chart").scroll_into_view_if_needed(); pg.wait_for_timeout(200)
+        pg.locator("#chart .hit").nth(10).hover(force=True); pg.wait_for_timeout(150)
+        if pg.locator("#tooltip").is_hidden() or pg.locator("#chart .xhair").get_attribute("visibility") != "visible":
+            problemas.append(f"{nome}: tooltip ou mira do gráfico por hora não apareceu")
+        pg.screenshot(path=f"{OUT}/{nome}-dash-tooltip.png")
+        pg.mouse.move(0, 0)
+        pg.click("[data-acao='ir'][data-id='pedidos:parados']"); pg.wait_for_timeout(300)
+        if pg.locator("[data-pfiltro='parados'][aria-pressed='true']").count() != 1 or not pg.locator("#view tbody tr").count():
+            problemas.append(f"{nome}: atalho 'Parados há 24 h' não abriu os pedidos parados")
+        pg.goto(APP + "#visao-geral"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-visao-geral.png", full_page=True)
         pg.click("#sim-btn"); pg.wait_for_timeout(400)
-        # Kits: simula vendas até sair um kit (≈9% das vendas)
-        for _ in range(80):
+        # Kits: simula vendas até sair um kit (cerca de 5% das vendas)
+        for _ in range(250):
             pg.click("#sim-btn")
             if "Kits" in pg.locator(".dock-core-label").inner_text(): break
-        else: problemas.append(f"{nome}: nenhuma venda de kit em 80 simulações")
+        else: problemas.append(f"{nome}: nenhuma venda de kit em 250 simulações")
         pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-dock-kit.png")
         pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)
