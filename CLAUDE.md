@@ -20,7 +20,14 @@ Site estático, **sem build e sem dependências em tempo de execução**:
 
 As telas usam roteamento por hash: `#visao-geral`, `#estoque`, `#pedidos`, `#reposicao` e `#canais`. Cada tela é uma função `viewX()` que devolve HTML. `render()` redesenha a tela atual e preserva o foco. Os eventos são delegados no `document` por meio de `data-acao`.
 
-O estado fica no `localStorage`, na chave `cais-demo-v1`. A função `seed()` gera dados determinísticos em relação à data de hoje, incluindo o pico de Black Friday e Cyber Monday. A função `clean()` valida campo a campo tudo que vem do armazenamento, e qualquer dado inválido faz voltar ao seed.
+O estado fica no `localStorage`, na chave `cais-demo-v1`. Preferências do visitante ficam à parte: `cais-tour` (`"visto"`) e `cais-tema` (`claro`/`escuro`; ausente = automático). A função `seed()` gera dados determinísticos em relação à data de hoje, incluindo o pico de Black Friday e Cyber Monday. A função `clean()` valida campo a campo tudo que vem do armazenamento, e qualquer dado inválido faz voltar ao seed.
+
+Outras peças:
+- **Canais dinâmicos:** `ALL_CHANNELS` define os seis; `CHANNELS`/`CH_IDS` têm só os conectados (`atualizarCanais()`). Magalu e TikTok Shop entram pelo fluxo `conectarAbrir()`.
+- **Kits:** `KITS` é fixo no código. Disponível do kit = mínimo de `floor(disponível ÷ qtd)` dos componentes. Pedido de kit = pedido com os componentes em `itens` e `kit: id`.
+- **Alertas:** `alertas()` calcula tudo a partir do estado (sem estoque, pedido aberto há mais de 24 h, compra com previsão vencida). Nada é salvo.
+- **CSV:** exportação com `;`, vírgula decimal, BOM e proteção contra fórmula (`celula()`). Importação valida linha a linha; produtos novos ganham `importado: true` e são validados em `clean()`.
+- **Tour:** `TOUR` em `app.js`; cada passo tem `view`, seletor `alvo` e texto.
 
 Conceitos do domínio:
 - **disponível** = físico − reservado (pedidos `novo` e `separacao`)
