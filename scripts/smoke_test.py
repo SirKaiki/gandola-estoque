@@ -57,6 +57,21 @@ with sync_playwright() as p:
         pg.goto(URL + v); pg.wait_for_timeout(300)
         if pg.locator("#view img, #view svg[onload]").count():
             problemas.append(f"HTML injetado renderizado em {v or 'visão geral'}")
+    # Prévia de link (Open Graph e Twitter Card)
+    pg = ctx.new_page(); pg.goto(URL)
+    meta = pg.evaluate("""() => Object.fromEntries([...document.querySelectorAll('meta[property^="og:"], meta[name^="twitter:"]')]
+        .map(m => [m.getAttribute('property') || m.getAttribute('name'), m.content]))""")
+    for k in ["og:title", "og:description", "og:url", "og:image", "og:image:width", "og:image:height", "twitter:card", "twitter:image"]:
+        if not meta.get(k): problemas.append(f"Open Graph: falta {k}")
+    for k in ["og:url", "og:image", "twitter:image"]:
+        if meta.get(k) and not meta[k].startswith("https://"): problemas.append(f"Open Graph: {k} precisa ser absoluto")
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, "og.png"), "rb") as f:
+        cab = f.read(24)
+    if int.from_bytes(cab[16:20], "big") != 1200 or int.from_bytes(cab[20:24], "big") != 630:
+        problemas.append("og.png precisa ter 1200×630")
+    if os.path.getsize(os.path.join(raiz, "og.png")) > 300_000:
+        problemas.append("og.png passou de 300 KB (o WhatsApp pode não mostrar)")
     b.close()
 
 if problemas:
