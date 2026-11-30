@@ -339,8 +339,27 @@ h2 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: -.005em; }
 .ch-stats dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
 .ch-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
 .soon { margin-top: 20px; padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.soon ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
-.soon li { border: 1px dashed var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--ink-2); }
+.soon .muted { margin: 4px 0 0; font-size: 14px; }
+.int-list { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+.int-item { display: inline-flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); padding: 6px 6px 6px 12px; font-size: 14px; }
+.int-item .channel { font-size: 14px; }
+.int-item.soon-item { border-style: dashed; padding: 8px 12px; color: var(--ink-2); font-size: 13px; }
+.int-item.soon-item .muted { font-size: 12px; margin: 0; color: var(--ink-3); }
+.modal-in { padding: 22px; }
+.modal-in h2 { font-size: 20px; margin-bottom: 6px; }
+.modal-in > .muted { margin: 0 0 16px; }
+.consent { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 16px; background: var(--surface-2); margin-bottom: 16px; font-size: 14px; }
+.consent p { margin: 0 0 8px; }
+.consent-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line-2); margin-bottom: 10px !important; }
+.consent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.consent-list li { display: flex; gap: 8px; align-items: center; }
+.consent-list svg { width: 16px; height: 16px; flex: none; }
+.consent-list li:nth-child(-n+2) svg { color: var(--good); }
+.consent-list li:nth-child(3) { color: var(--ink-2); }
+.consent-list li:nth-child(3) svg { color: var(--ink-3); }
+.progress { height: 8px; border-radius: 999px; background: var(--line-2); overflow: hidden; margin: 6px 0 10px; }
+.progress-fill { height: 100%; width: 0; background: var(--good); border-radius: 999px; transition: width .15s linear; }
+.progress-text { font-size: 14px; color: var(--ink-2); margin: 0 0 8px; min-height: 42px; }
 
 .switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 500; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
