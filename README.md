@@ -6,11 +6,17 @@ Protótipo de um hub de estoque multicanal. O vendedor mantém **um estoque só*
 
 ## O que o protótipo mostra
 
+- **Apresentação** (raiz do site): o problema, a solução e o botão para abrir a demo, que fica em `app.html`. Na primeira visita, um tour de cinco passos mostra o essencial.
+
 - **Visão geral**: a última venda e o estoque sendo atualizado nos quatro canais, faturamento e margem do dia já descontadas as taxas, faturamento por canal nos últimos 14 dias, produtos em risco e o histórico de sincronizações.
 - **Estoque**: físico, reservado (vendido e ainda não enviado), disponível e cobertura em dias pelo ritmo de venda somado dos canais. No detalhe do produto aparecem o preço e o lucro por canal, o estoque de segurança e a opção de ligar ou desligar o anúncio em cada canal.
 - **Pedidos**: fila única com os pedidos de todos os canais. Ao marcar um pedido como enviado, o sistema dá baixa no estoque físico. Ao cancelar, as unidades voltam para os anúncios.
 - **Reposição**: sugestões de compra pelo giro e pelo prazo de cada fornecedor, descontando o que já está a caminho. Gera um pedido de compra por fornecedor, e ao receber a mercadoria o estoque e os anúncios são atualizados.
-- **Canais**: anúncios ativos e pausados, vendas por canal, sincronização manual e a opção de pausar as vendas de um canal inteiro.
+- **Canais**: anúncios ativos e pausados, vendas por canal, sincronização manual, a opção de pausar as vendas de um canal inteiro e a conexão simulada de Magalu e TikTok Shop.
+- **Kits e variações**: kits que consomem vários SKUs, com disponibilidade igual à do componente que limita, e variações do mesmo anúncio.
+- **Alertas**: produtos sem estoque, pedidos parados há mais de 24 h e compras atrasadas.
+- **CSV**: importação de produtos e exportação de estoque e pedidos, tudo gerado no navegador.
+- **Tema** claro, escuro ou automático.
 
 O botão **Simular venda** gera uma venda num canal aleatório, e **Vendas ao vivo** gera uma a cada 7 segundos. Assim dá para ver a sincronização acontecendo durante uma apresentação.
 
@@ -40,6 +46,5 @@ Limitação conhecida: o GitHub Pages não permite configurar cabeçalhos HTTP, 
 
 1. Integração real com as APIs dos marketplaces (Mercado Livre, Shopee e Amazon SP-API) para importar anúncios e pedidos e atualizar quantidades.
 2. Backend com fila de sincronização, banco de dados e login por empresa e por usuário.
-3. Kits e variações (um anúncio que consome vários SKUs).
-4. Etiquetas de envio, notas fiscais e integração com ERPs como o Bling.
-5. Relatórios de margem por canal, curva ABC e previsão de ruptura.
+3. Etiquetas de envio, notas fiscais e integração com ERPs como o Bling.
+4. Relatórios de margem por canal, curva ABC e previsão de ruptura.
