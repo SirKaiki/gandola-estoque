@@ -66,6 +66,22 @@ with sync_playwright() as p:
         pg.goto(APP + "#canais"); pg.wait_for_timeout(300)
         pg.locator("[data-acao='canal']").first.uncheck(force=True); pg.wait_for_timeout(200)
         pg.screenshot(path=f"{OUT}/{nome}-canais.png", full_page=True)
+        # Conectar canal: autorização, importação com progresso, canal ativo
+        pg.click("[data-acao='conectar'][data-id='mg']"); pg.wait_for_timeout(200)
+        pg.screenshot(path=f"{OUT}/{nome}-conectar-1.png")
+        pg.click("[data-con='autorizar']"); pg.wait_for_timeout(1200)
+        pg.screenshot(path=f"{OUT}/{nome}-conectar-2.png")
+        pg.wait_for_selector("[data-con='concluir']", timeout=8000)
+        pg.screenshot(path=f"{OUT}/{nome}-conectar-3.png")
+        pg.click("[data-con='concluir']"); pg.wait_for_timeout(300)
+        if not pg.locator("#ch-mg").count(): problemas.append(f"{nome}: Magalu não apareceu como canal depois de conectar")
+        pg.click("[data-acao='conectar'][data-id='tt']"); pg.click("[data-con='autorizar']"); pg.wait_for_timeout(500)
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(2600)
+        if pg.locator("#ch-tt").count(): problemas.append(f"{nome}: cancelar a importação conectou o TikTok Shop mesmo assim")
+        pg.screenshot(path=f"{OUT}/{nome}-canais-conectado.png", full_page=True)
+        for _ in range(12): pg.click("#sim-btn")
+        pg.goto(APP + "#visao-geral"); pg.wait_for_timeout(400)
+        pg.screenshot(path=f"{OUT}/{nome}-visao-geral-5-canais.png", full_page=True)
         pg.close()
 
     # Injeção via localStorage

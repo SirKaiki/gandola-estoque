@@ -8,14 +8,26 @@
 
 const KEY = "cais-demo-v1";
 const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
-const CHANNELS = [
+// Canais extras (Magalu, TikTok Shop) só entram depois do fluxo "Conectar canal".
+// O giro deles é uma fração do giro de um canal-base parecido.
+const ALL_CHANNELS = [
   { id: "ml", nome: "Mercado Livre", taxa: 0.16, ajuste: 0.08 },
   { id: "sh", nome: "Shopee", taxa: 0.20, ajuste: 0.05 },
   { id: "az", nome: "Amazon", taxa: 0.15, ajuste: 0.06 },
-  { id: "site", nome: "Site próprio", taxa: 0.05, ajuste: 0 }
+  { id: "site", nome: "Site próprio", taxa: 0.05, ajuste: 0 },
+  { id: "mg", nome: "Magalu", taxa: 0.16, ajuste: 0.06, extra: true, base: 0, fator: 0.35 },
+  { id: "tt", nome: "TikTok Shop", taxa: 0.12, ajuste: 0.03, extra: true, base: 1, fator: 0.3 }
 ];
-const CH_IDS = CHANNELS.map(c => c.id);
-const CH = Object.fromEntries(CHANNELS.map(c => [c.id, c]));
+const ALL_IDS = ALL_CHANNELS.map(c => c.id);
+const BASE_IDS = ALL_CHANNELS.filter(c => !c.extra).map(c => c.id);
+const CH = Object.fromEntries(ALL_CHANNELS.map(c => [c.id, c]));
+let CHANNELS = ALL_CHANNELS.filter(c => !c.extra);
+let CH_IDS = CHANNELS.map(c => c.id);
+function atualizarCanais() {
+  CHANNELS = ALL_CHANNELS.filter(c => !c.extra || state.canais[c.id]);
+  CH_IDS = CHANNELS.map(c => c.id);
+}
+const giroDe = g => Object.fromEntries(ALL_CHANNELS.map((c, i) => [c.id, c.extra ? Math.round(g[c.base] * c.fator * 10) / 10 : g[i]]));
 const LOJA = "Loja Vértice";
 
 /* ---------- utilidades ---------- */
@@ -99,6 +111,8 @@ function numeroPedido(canal, r) {
   if (canal === "ml") return "2000" + d(9);
   if (canal === "sh") return "2411" + d(2) + "AB" + d(5);
   if (canal === "az") return `702-${d(7)}-${d(7)}`;
+  if (canal === "mg") return "MGL-" + d(9);
+  if (canal === "tt") return "57" + d(16);
   return "#" + (10400 + Math.floor(r() * 600));
 }
 
@@ -120,8 +134,8 @@ function seed() {
   const produtos = CATALOGO.map(([sku, nome, variacao, categoria, custo, preco, fisico, seguranca, prazo, forn, g]) => ({
     sku, nome, variacao, categoria, custo, preco, fisico, seguranca, prazo,
     fornecedor: FORN[forn],
-    giro: Object.fromEntries(CH_IDS.map((c, i) => [c, g[i]])),
-    canais: Object.fromEntries(CH_IDS.map(c => [c, true]))
+    giro: giroDe(g),
+    canais: Object.fromEntries(ALL_IDS.map(c => [c, true]))
   }));
   const bySku = Object.fromEntries(produtos.map(p => [p.sku, p]));
 
@@ -131,7 +145,7 @@ function seed() {
     const t = hoje - d * DAY;
     const wd = new Date(t).getDay();
     const fator = isBlackFridayWindow(t) * (wd === 0 ? 0.8 : wd === 6 ? 0.9 : 1);
-    hist[isoDay(t)] = Object.fromEntries(CH_IDS.map(c => [c,
+    hist[isoDay(t)] = Object.fromEntries(BASE_IDS.map(c => [c,
       Math.round(produtos.reduce((s, p) => s + p.giro[c] * precoCanal(p, c) * (0.75 + r() * 0.5), 0) * fator)]));
   }
 
@@ -140,7 +154,7 @@ function seed() {
   const reservado = {};
   const inicio = hoje - DAY;
   const fatorOntem = isBlackFridayWindow(inicio);
-  produtos.forEach(p => CH_IDS.forEach(c => {
+  produtos.forEach(p => BASE_IDS.forEach(c => {
     // ontem
     const nOntem = Math.round(p.giro[c] * fatorOntem * (0.6 + r() * 0.8));
     for (let i = 0; i < nOntem; i++) {
@@ -196,7 +210,7 @@ function seed() {
     hist,
     compras,
     atividade,
-    canais: Object.fromEntries(CH_IDS.map(c => [c, { ativo: true, sync: now - Math.floor(r() * 50) * 1000 }])),
+    canais: Object.fromEntries(BASE_IDS.map(c => [c, { ativo: true, sync: now - Math.floor(r() * 50) * 1000 }])),
     dock: null
   };
   if (ultimo) {
@@ -237,8 +251,8 @@ function clean(s) {
     produtos.push({
       sku: p.sku, nome: base[1], variacao: base[2], categoria: base[3], custo: base[4], preco: base[5],
       fisico: Math.round(fisico), seguranca: Math.round(seguranca), prazo: base[8], fornecedor: FORN[base[9]],
-      giro: Object.fromEntries(CH_IDS.map((c, i) => [c, base[10][i]])),
-      canais: Object.fromEntries(CH_IDS.map(c => [c, !(p.canais && p.canais[c] === false)]))
+      giro: giroDe(base[10]),
+      canais: Object.fromEntries(ALL_IDS.map(c => [c, !(p.canais && p.canais[c] === false)]))
     });
   }
   if (produtos.length !== CATALOGO.length) return null;
@@ -249,7 +263,7 @@ function clean(s) {
   ).map(o => ({ id: o.id, canal: o.canal, numero: txt(o.numero, 32), itens: o.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), preco: Number(i.preco) })), total: Number(o.total), status: o.status, t: time(o.t) }));
   const hist = {};
   if (s.hist && typeof s.hist === "object") for (const [k, v] of Object.entries(s.hist).slice(0, 60)) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") hist[k] = Object.fromEntries(CH_IDS.map(c => [c, num(v[c], 1e8) ?? 0]));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") hist[k] = Object.fromEntries(ALL_IDS.map(c => [c, num(v[c], 1e8) ?? 0]));
   }
   const compras = (Array.isArray(s.compras) ? s.compras : []).slice(0, 200).filter(c =>
     c && ID_OK.test(c.id) && ["aberto", "recebido"].includes(c.status) && time(c.t) && time(c.previsao) && itensOk(c.itens)
@@ -257,7 +271,9 @@ function clean(s) {
   const atividade = (Array.isArray(s.atividade) ? s.atividade : []).slice(0, 80).filter(a =>
     a && ID_OK.test(a.id) && TIPOS_LOG.includes(a.tipo) && time(a.t) && typeof a.texto === "string"
   ).map(a => ({ id: a.id, t: time(a.t), tipo: a.tipo, texto: txt(a.texto, 200) }));
-  const canais = Object.fromEntries(CH_IDS.map(c => [c, { ativo: !(s.canais && s.canais[c] && s.canais[c].ativo === false), sync: (s.canais && s.canais[c] && time(s.canais[c].sync)) || Date.now() }]));
+  const sc = s.canais && typeof s.canais === "object" ? s.canais : {};
+  // Canais extras só existem se foram conectados; os de base sempre existem.
+  const canais = Object.fromEntries(ALL_CHANNELS.filter(c => !c.extra || (sc[c.id] && typeof sc[c.id] === "object")).map(c => c.id).map(c => [c, { ativo: !(s.canais && s.canais[c] && s.canais[c].ativo === false), sync: (s.canais && s.canais[c] && time(s.canais[c].sync)) || Date.now() }]));
   let dock = null;
   if (s.dock && skus.has(s.dock.sku) && num(s.dock.antes) !== null && num(s.dock.depois) !== null && time(s.dock.t)) {
     dock = { pedidoId: txt(s.dock.pedidoId, 16), sku: s.dock.sku, antes: Number(s.dock.antes), depois: Number(s.dock.depois), t: time(s.dock.t) };
@@ -275,6 +291,7 @@ function load() {
 function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* segue em memória */ } }
 
 let state = load();
+atualizarCanais();
 save();
 
 /* ---------- cálculos ---------- */
@@ -560,7 +577,7 @@ function dockHTML() {
       <span class="dock-ch-state">${esc(estado)}</span></li>`;
   }).join("");
   const wires = CHANNELS.map((c, i) => {
-    const y = (i + 0.5) * 25;
+    const y = (i + 0.5) * (100 / CHANNELS.length);
     const ativo = publicado(p, c.id) > 0;
     return `<path d="M0 50 C 24 50, 20 ${y}, 44 ${y}" stroke="${ativo ? `var(--c-${c.id})` : "#4A6275"}" vector-effect="non-scaling-stroke"/>`;
   }).join("");
@@ -593,8 +610,8 @@ function serie14() {
     const t = hoje - d * DAY;
     const k = isoDay(t);
     const v = Object.fromEntries(CH_IDS.map(c => [c, 0]));
-    if (state.hist[k]) CH_IDS.forEach(c => { v[c] += state.hist[k][c]; });
-    state.pedidos.forEach(o => { if (o.status !== "cancelado" && isoDay(o.t) === k) v[o.canal] += o.total; });
+    if (state.hist[k]) CH_IDS.forEach(c => { v[c] += state.hist[k][c] || 0; });
+    state.pedidos.forEach(o => { if (o.status !== "cancelado" && isoDay(o.t) === k && o.canal in v) v[o.canal] += o.total; });
     dias.push({ t, k, v, total: CH_IDS.reduce((s, c) => s + v[c], 0) });
   }
   return dias;
@@ -691,7 +708,7 @@ function viewEstoque() {
       <td class="num hide-sm" data-label="Reservado">${nf.format(reservado(p.sku))}</td>
       <td class="num" data-label="Disponível"><span class="qty-strong">${nf.format(disponivel(p))}</span></td>
       <td data-label="Cobertura"><div class="cover"><div class="cover-bar"><div class="cover-fill ${fillCls}" data-w="${(fill * 100).toFixed(0)}"></div></div><small>${d === Infinity ? "Sem vendas" : `${nf.format(Math.floor(d))} dias, prazo de ${p.prazo}`}</small></div></td>
-      <td data-label="Canais"><span class="chdots" aria-label="Anunciado em ${canaisPublicando(p).length} de 4 canais">${CH_IDS.map(c => `<i class="ch-${c}${publicado(p, c) > 0 ? "" : " off"}" title="${esc(CH[c].nome)}: ${publicado(p, c) > 0 ? `${publicado(p, c)} anunciadas` : "pausado"}"></i>`).join("")}</span></td>
+      <td data-label="Canais"><span class="chdots" aria-label="Anunciado em ${canaisPublicando(p).length} de ${CH_IDS.length} canais">${CH_IDS.map(c => `<i class="ch-${c}${publicado(p, c) > 0 ? "" : " off"}" title="${esc(CH[c].nome)}: ${publicado(p, c) > 0 ? `${publicado(p, c)} anunciadas` : "pausado"}"></i>`).join("")}</span></td>
       <td class="right">${statusChip(s)}</td>
     </tr>`;
   }).join("");
@@ -885,9 +902,12 @@ function viewCanais() {
     <div><h1>Canais</h1><p>Cada venda em um canal atualiza os outros em segundos. Pausar um canal tira todos os anúncios dele do ar sem mexer no estoque.</p></div>
   </div>
   <div class="ch-grid">${cards}</div>
-  <section class="panel soon" aria-label="Próximas integrações">
-    <div><h2>Próximas integrações</h2><p class="muted">Conectar outro canal leva poucos minutos e não muda o estoque.</p></div>
-    <ul><li>Magalu</li><li>TikTok Shop</li><li>Americanas</li><li>Casas Bahia</li><li>Bling (ERP)</li></ul>
+  <section class="panel soon" aria-labelledby="int-t">
+    <div><h2 id="int-t">Conectar mais canais</h2><p class="muted">Conectar outro canal leva poucos minutos e não muda o estoque. Os anúncios são vinculados pelo SKU.</p></div>
+    <ul class="int-list">
+      ${ALL_CHANNELS.filter(c => c.extra && !state.canais[c.id]).map(c => `<li class="int-item"><span class="channel ch-${c.id}"><i aria-hidden="true"></i>${esc(c.nome)}</span><button type="button" class="btn quiet small" data-acao="conectar" data-id="${c.id}">Conectar</button></li>`).join("")}
+      ${["Americanas", "Casas Bahia", "Bling (ERP)"].map(n => `<li class="int-item soon-item"><span>${esc(n)}</span><span class="muted">Em breve</span></li>`).join("")}
+    </ul>
   </section>`;
 }
 
@@ -948,6 +968,7 @@ document.addEventListener("click", e => {
   switch (el.dataset.acao) {
     case "abrir": abrirProduto(id); break;
     case "tour": tourIniciar(); break;
+    case "conectar": conectarAbrir(id); break;
     case "fechar": $("#drawer").close(); break;
     case "tabela-grafico": ui.tabelaGrafico = !ui.tabelaGrafico; render(); break;
     case "separar": mudarPedido(id, "separar"); break;
@@ -1033,7 +1054,7 @@ $("#dlg-entrada form").addEventListener("submit", e => {
 const dr = $("#dlg-reset");
 dr.addEventListener("close", () => {
   if (dr.returnValue === "ok") {
-    state = seed(); ui.selecao.clear(); ui.qtdCompra = {}; ui.busca = "";
+    state = seed(); atualizarCanais(); ui.selecao.clear(); ui.qtdCompra = {}; ui.busca = "";
     if ($("#drawer").open) $("#drawer").close();
     save(); render(); toast("Dados de exemplo restaurados");
   }
@@ -1050,6 +1071,94 @@ function toast(msg) {
   t.textContent = msg; t.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200);
 }
+
+/* =========================================================
+   Conectar canal (autorização fictícia, importação, canal ativo)
+   ========================================================= */
+const conexao = { canal: null, etapa: null, timer: null, feito: 0 };
+const dlgCon = () => $("#dlg-conectar");
+
+function conectarAbrir(id) {
+  const c = CH[id];
+  if (!c || !c.extra || state.canais[id]) return;
+  conexao.canal = id; conexao.etapa = "autorizar"; conexao.feito = 0;
+  conectarRender();
+  dlgCon().showModal();
+  $("#dlg-conectar [data-con='autorizar']").focus();
+}
+function conectarRender() {
+  const c = CH[conexao.canal];
+  const total = state.produtos.length;
+  const corpo = $("#conectar-body");
+  if (conexao.etapa === "autorizar") {
+    corpo.innerHTML = `
+      <h2 id="conectar-title">Conectar ${esc(c.nome)}</h2>
+      <p class="muted">Você autoriza o Cais na sua conta de vendedor. Nesta demo, a autorização é simulada e nenhum dado sai do navegador.</p>
+      <div class="consent">
+        <p class="consent-head"><span class="channel ch-${c.id}"><i aria-hidden="true"></i>${esc(c.nome)}</span><span class="muted">Conta ${esc(LOJA)}</span></p>
+        <p><strong>O Cais está pedindo permissão para:</strong></p>
+        <ul class="consent-list">
+          <li>${ICON.good}Ver seus anúncios e pedidos</li>
+          <li>${ICON.good}Atualizar a quantidade disponível dos anúncios</li>
+          <li>${ICON.bad}Mudar preços ou descrições (não pede)</li>
+        </ul>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn quiet" data-close>Cancelar</button>
+        <button type="button" class="btn primary" data-con="autorizar">Autorizar acesso</button>
+      </div>`;
+  } else if (conexao.etapa === "importar") {
+    const p = Math.round(conexao.feito / total * 100);
+    const ult = state.produtos[Math.max(0, conexao.feito - 1)];
+    corpo.innerHTML = `
+      <h2 id="conectar-title">Importando anúncios do ${esc(c.nome)}</h2>
+      <p class="muted">O Cais vincula cada anúncio ao produto pelo SKU e publica a quantidade disponível.</p>
+      <div class="progress" role="progressbar" aria-label="Anúncios importados" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${conexao.feito}"><div class="progress-fill" data-w="${p}"></div></div>
+      <p class="progress-text"><strong>${conexao.feito} de ${total}</strong> anúncios vinculados por SKU${conexao.feito ? `. Último: ${esc(nomeCompleto(ult))}` : ""}</p>
+      <div class="modal-actions"><button type="button" class="btn quiet" data-close>Cancelar</button></div>`;
+    pos(corpo);
+  } else {
+    const pub = state.produtos.filter(p => publicado(p, c.id) > 0).length;
+    const fora = total - pub;
+    corpo.innerHTML = `
+      <p><span class="status st-good">${ICON.good}Conectado</span></p>
+      <h2 id="conectar-title">${esc(c.nome)} conectado</h2>
+      <p class="muted">${plural(total, "anúncio vinculado", "anúncios vinculados")} por SKU. ${plural(pub, "anúncio publicado", "anúncios publicados")} com o estoque do Cais${fora ? `; ${plural(fora, "ficou pausado", "ficaram pausados")} por falta de estoque` : ""}. A partir de agora, uma venda no ${esc(c.nome)} atualiza os outros canais.</p>
+      <div class="modal-actions"><button type="button" class="btn primary" data-con="concluir">Ver canais</button></div>`;
+  }
+}
+function conectarImportar() {
+  conexao.etapa = "importar"; conexao.feito = 0;
+  conectarRender();
+  const total = state.produtos.length;
+  const passo = reduceMotion() ? 40 : 160;
+  conexao.timer = setInterval(() => {
+    conexao.feito = Math.min(total, conexao.feito + 1);
+    if (conexao.feito >= total) { clearInterval(conexao.timer); conexao.timer = null; conectarConcluir(); return; }
+    conectarRender();
+  }, passo);
+}
+function conectarConcluir() {
+  const c = CH[conexao.canal];
+  state.canais[c.id] = { ativo: true, sync: Date.now() };
+  atualizarCanais();
+  log("sync", `${c.nome} conectado: ${plural(state.produtos.length, "anúncio importado", "anúncios importados")} e vinculados por SKU.`);
+  conexao.etapa = "pronto";
+  save(); render();
+  conectarRender();
+  $("#dlg-conectar [data-con='concluir']").focus();
+  toast(`${c.nome} conectado. Estoque publicado no novo canal.`);
+}
+$("#dlg-conectar").addEventListener("click", e => {
+  const b = e.target.closest("[data-con]");
+  if (!b) return;
+  if (b.dataset.con === "autorizar") conectarImportar();
+  else if (b.dataset.con === "concluir") { dlgCon().close(); if (ui.view !== "canais") location.hash = "canais"; }
+});
+$("#dlg-conectar").addEventListener("close", () => {
+  if (conexao.timer) { clearInterval(conexao.timer); conexao.timer = null; toast("Conexão cancelada. Nada foi alterado."); }
+  conexao.canal = null; conexao.etapa = null;
+});
 
 /* =========================================================
    Tour guiado (primeira visita; dá para pular e repetir)
