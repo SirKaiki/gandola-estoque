@@ -80,6 +80,38 @@ with sync_playwright() as p:
         pg.goto(APP + v); pg.wait_for_timeout(300)
         if pg.locator("#view img, #view svg[onload]").count():
             problemas.append(f"HTML injetado renderizado em {v or 'visão geral'}")
+    # Tema escuro automático (sistema escuro) e escolha manual pelo menu
+    escuro = b.new_context(locale="pt-BR", timezone_id="America/Sao_Paulo", color_scheme="dark")
+    for nome, vp in [("desktop", {"width": 1440, "height": 900}), ("celular", {"width": 390, "height": 844})]:
+        pg = escuro.new_page(); pg.set_viewport_size(vp)
+        pg.on("console", lambda m, n=nome: problemas.append(f"{n} escuro console {m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        pg.on("pageerror", lambda e, n=nome: problemas.append(f"{n} escuro erro JS: {e}"))
+        pg.goto(URL); pg.evaluate("localStorage.clear(); localStorage.setItem('cais-tour', 'visto')"); pg.reload(); pg.wait_for_timeout(300)
+        pg.screenshot(path=f"{OUT}/{nome}-escuro-apresentacao.png", full_page=True)
+        for v in ["visao-geral", "estoque", "canais"]:
+            pg.goto(APP + "#" + v); pg.wait_for_timeout(400)
+            pg.screenshot(path=f"{OUT}/{nome}-escuro-{v}.png", full_page=True)
+            if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
+                problemas.append(f"{nome}: rolagem horizontal em {v}")
+        fundo = pg.evaluate("getComputedStyle(document.body).backgroundColor")
+        if fundo != "rgb(11, 23, 33)": problemas.append(f"{nome}: tema automático não ficou escuro ({fundo})")
+        pg.click("#theme-btn"); pg.wait_for_timeout(100)
+        pg.screenshot(path=f"{OUT}/{nome}-escuro-menu-tema.png")
+        pg.click("[data-tema='claro']"); pg.reload(); pg.wait_for_timeout(300)
+        if pg.evaluate("document.documentElement.dataset.theme") != "light": problemas.append(f"{nome}: tema claro não persistiu")
+        if pg.evaluate("getComputedStyle(document.body).backgroundColor") != "rgb(238, 242, 244)": problemas.append(f"{nome}: tema claro não aplicou")
+        pg.close()
+    escuro.close()
+
+    # Largura mínima: 360 px sem rolagem horizontal
+    pg = ctx.new_page(); pg.set_viewport_size({"width": 360, "height": 740})
+    pg.goto(URL); pg.evaluate("localStorage.setItem('cais-tour', 'visto')")
+    for v in ["", "app.html#visao-geral", "app.html#estoque", "app.html#pedidos", "app.html#reposicao", "app.html#canais"]:
+        pg.goto(URL + v); pg.wait_for_timeout(300)
+        if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
+            problemas.append(f"360 px: rolagem horizontal em {v or 'apresentação'}")
+    pg.screenshot(path=f"{OUT}/360-canais.png"); pg.close()
+
     # Links antigos (/#estoque) vão para o app
     pg = ctx.new_page(); pg.goto(URL + "#estoque"); pg.wait_for_timeout(400)
     if not pg.url.endswith("app.html#estoque"): problemas.append(f"Link antigo não redirecionou: {pg.url}")

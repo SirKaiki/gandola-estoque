@@ -41,7 +41,8 @@ Conceitos do domínio:
 - Não use `alert`, `confirm` ou `prompt`. Use `<dialog>` e `toast()`.
 
 ### Design
-- Tokens em `:root`. Cores dos canais (validadas para daltonismo e não reaproveitar para outra coisa): ML `#257DE0`, Shopee `#F47230`, Amazon `#00B894`, Site `#F2A600`. Elas abaixo de 3:1 de contraste exigem rótulo visível ou tabela, que já existem.
+- Tokens em `:root`. Cores dos canais (validadas para daltonismo e não reaproveitar para outra coisa): ML `#257DE0`, Shopee `#F47230`, Amazon `#00B894`, Site `#F2A600`. Elas abaixo de 3:1 de contraste exigem rótulo visível ou tabela, que já existem. Canais extras: Magalu `#6A4CE2`, TikTok Shop `#EE7FAC`.
+- **Tema escuro:** tokens próprios em `styles.css` (bloco `prefers-color-scheme` + `[data-theme="dark"]`). Canais no escuro, e sempre dentro do dock: ML `#338CED`, Shopee `#E76624`, Amazon `#00A888`, Site `#D28E05`, Magalu `#9887EF`, TikTok `#E24D8B` (validados com `validate_palette.js` contra `#12212D`). Use `--inverse`/`--on-inverse` em vez de `#fff` sobre `--ink`. A escolha fica em `localStorage` `cais-tema` (`theme.js` aplica antes da pintura; `tema-menu.js` cuida do menu).
 - Status sempre com **ícone e texto**, nunca só cor.
 - O elemento marcante é o **dock escuro** da visão geral, com a sincronização ao vivo. O resto deve ser discreto.
 - Evitar: rótulos em CAIXA ALTA, texto meta com "·", "→" em botões, fonte monoespaçada para dados e cards idênticos com sombra.
