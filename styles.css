@@ -424,6 +424,28 @@ dialog::backdrop { background: rgba(16, 42, 60, .42); }
 
 .bottom-nav { display: none; }
 
+/* ---------- Central de alertas ---------- */
+#sim-btn { gap: 0; }
+.alerts { position: relative; }
+.icon-only { width: 36px; height: 36px; padding: 0; position: relative; }
+.icon-only svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-only .badge { position: absolute; top: -6px; right: -6px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; background: var(--bad); color: #fff; }
+.alert-panel {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 380px; max-height: min(520px, calc(100vh - 90px)); overflow: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 16px 40px var(--shadow);
+}
+.alert-panel:focus { outline: none; }
+.alert-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 16px 8px; }
+.alert-head .muted { font-size: 13px; }
+.alert-list { list-style: none; margin: 0; padding: 0 0 6px; }
+.alert-list li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line-2); }
+.alert-ic { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; }
+.alert-ic svg { width: 16px; height: 16px; }
+.alert-title { margin: 0; font-weight: 600; font-size: 14px; }
+.alert-text { margin: 2px 0 4px; font-size: 13px; color: var(--ink-2); }
+.alert-list .link { font-size: 13px; font-weight: 500; }
+.alert-panel .empty { padding: 20px 16px 24px; }
+
 /* ---------- Seletor de tema ---------- */
 .theme { position: relative; }
 .theme-btn { width: 36px; height: 36px; padding: 0; }
@@ -563,6 +585,9 @@ a.btn { text-decoration: none; }
   .toast { bottom: 84px; }
 }
 @media (max-width: 560px) {
+  .top-actions { gap: 6px; }
+  .sim-extra { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .alert-panel { position: fixed; left: 8px; right: 8px; top: 64px; width: auto; }
   .dock { grid-template-columns: 1fr; padding: 18px; }
   .dock-num { font-size: 52px; }
   .dock-channels li { margin-left: 0; }

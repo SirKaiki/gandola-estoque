@@ -169,6 +169,9 @@ function seed() {
       pedidos.push(novoPedido(p, c, 1, t, "novo", r));
     }
   }));
+  // Dois pedidos esquecidos em separação, para a central de alertas
+  pedidos.push(novoPedido(bySku["GAR-TERM-750"], "ml", 1, now - 27 * HOUR, "separacao", r));
+  pedidos.push(novoPedido(bySku["MOC-NOTE-156"], "az", 1, now - 31 * HOUR, "separacao", r));
   // Garante que nenhum pedido aberto reserve mais do que existe
   pedidos.sort((a, b) => a.t - b.t);
   const validos = pedidos.filter(o => {
@@ -185,6 +188,10 @@ function seed() {
     id: uid(), numero: "PC-0187", fornecedor: FORN.sz, status: "aberto",
     t: hoje - 9 * DAY + 10 * HOUR, previsao: hoje + 6 * DAY,
     itens: [{ sku: "SUP-CAR-MAG", qtd: 150, custo: 14 }, { sku: "FON-BT-BRC", qtd: 60, custo: 38 }]
+  }, {
+    id: uid(), numero: "PC-0185", fornecedor: FORN.luz, status: "aberto",
+    t: hoje - 12 * DAY + 14 * HOUR, previsao: hoje - 2 * DAY,
+    itens: [{ sku: "LUM-LED-MESA", qtd: 40, custo: 41 }]
   }, {
     id: uid(), numero: "PC-0183", fornecedor: FORN.volt, status: "recebido",
     t: hoje - 13 * DAY + 15 * HOUR, previsao: hoje - 3 * DAY, recebido: hoje - 3 * DAY + 11 * HOUR,
@@ -486,6 +493,7 @@ function render() {
   const repor = state.produtos.filter(precisaRepor).length;
   $$('[data-badge="pedidos"]').forEach(b => { b.textContent = novos || ""; });
   $$('[data-badge="reposicao"]').forEach(b => { b.textContent = repor || ""; });
+  renderAlertas();
 
   const v = $("#view");
   const html = { "visao-geral": viewGeral, estoque: viewEstoque, pedidos: viewPedidos, reposicao: viewReposicao, canais: viewCanais }[ui.view]();
@@ -969,6 +977,8 @@ document.addEventListener("click", e => {
     case "abrir": abrirProduto(id); break;
     case "tour": tourIniciar(); break;
     case "conectar": conectarAbrir(id); break;
+    case "alertas": alertasAbrir($("#alert-panel").hidden); break;
+    case "alerta-ir": alertaIr(id); break;
     case "fechar": $("#drawer").close(); break;
     case "tabela-grafico": ui.tabelaGrafico = !ui.tabelaGrafico; render(); break;
     case "separar": mudarPedido(id, "separar"); break;
@@ -1071,6 +1081,67 @@ function toast(msg) {
   t.textContent = msg; t.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200);
 }
+
+/* =========================================================
+   Central de alertas (calculada a partir do estado, nada é salvo)
+   ========================================================= */
+function alertas() {
+  const agora = Date.now(), hoje = startOfDay(agora);
+  const lista = [];
+  state.produtos.filter(p => disponivel(p) <= 0).forEach(p => lista.push({
+    nivel: 0, icon: ICON.bad, cls: "st-bad", titulo: `${nomeCompleto(p)} sem estoque`,
+    texto: `Anúncios pausados em todos os canais${emTransito(p.sku) ? `. ${nf.format(emTransito(p.sku))} unidades a caminho` : ". Nenhuma compra a caminho"}.`,
+    acao: "Ver produto", ir: `produto:${p.sku}`
+  }));
+  const parados = state.pedidos.filter(o => ABERTOS.has(o.status) && agora - o.t > DAY).sort((a, b) => a.t - b.t);
+  if (parados.length) {
+    const h = Math.floor((agora - parados[0].t) / HOUR);
+    lista.push({
+      nivel: 1, icon: ICON.crit, cls: "st-bad", titulo: `${plural(parados.length, "pedido parado", "pedidos parados")} há mais de 24 h`,
+      texto: `${parados.slice(0, 3).map(o => `${CH[o.canal].nome} ${o.numero}`).join(", ")}${parados.length > 3 ? " e outros" : ""}. O mais antigo entrou há ${h} h.`,
+      acao: "Ver pedidos", ir: `pedidos:${parados.every(o => o.status === "separacao") ? "separacao" : "todos"}`
+    });
+  }
+  state.compras.filter(c => c.status === "aberto" && c.previsao < hoje).forEach(c => {
+    const d = Math.round((hoje - startOfDay(c.previsao)) / DAY);
+    lista.push({
+      nivel: 2, icon: ICON.warn, cls: "st-warn", titulo: `Compra ${c.numero} atrasada`,
+      texto: `${c.fornecedor} devia entregar em ${ddmm(c.previsao)}, há ${plural(d, "dia", "dias")}.`,
+      acao: "Ver compras", ir: "reposicao"
+    });
+  });
+  return lista.sort((a, b) => a.nivel - b.nivel);
+}
+function renderAlertas() {
+  const lista = alertas();
+  $$('[data-badge="alertas"]').forEach(b => { b.textContent = lista.length || ""; });
+  $("#alert-btn").setAttribute("aria-label", lista.length ? `Alertas: ${lista.length}` : "Alertas: nenhum");
+  if ($("#alert-panel").hidden) return;
+  $("#alert-body").innerHTML = `
+    <div class="alert-head"><h2 id="alert-t">Alertas</h2><span class="muted">${lista.length ? plural(lista.length, "pede atenção", "pedem atenção") : ""}</span></div>
+    ${lista.length ? `<ul class="alert-list">${lista.map(a => `<li>
+      <span class="alert-ic ${a.cls}">${a.icon}</span>
+      <div><p class="alert-title">${esc(a.titulo)}</p><p class="alert-text">${esc(a.texto)}</p>
+      <button type="button" class="link" data-acao="alerta-ir" data-id="${esc(a.ir)}">${esc(a.acao)}</button></div>
+    </li>`).join("")}</ul>` : `<p class="empty">Tudo em dia. Nenhum produto sem estoque, pedido parado ou compra atrasada.</p>`}`;
+}
+function alertasAbrir(abrir) {
+  const p = $("#alert-panel");
+  p.hidden = !abrir;
+  $("#alert-btn").setAttribute("aria-expanded", String(abrir));
+  if (abrir) { renderAlertas(); const b = $("#alert-panel [data-acao='alerta-ir']"); (b || $("#alert-panel")).focus(); }
+}
+function alertaIr(dest) {
+  alertasAbrir(false);
+  const [tipo, arg] = dest.split(":");
+  if (tipo === "produto") abrirProduto(arg);
+  else if (tipo === "pedidos") { ui.filtroPedidos = arg === "separacao" ? "separacao" : "todos"; if (ui.view === "pedidos") render(); else location.hash = "pedidos"; }
+  else if (tipo === "reposicao") location.hash = "reposicao";
+}
+document.addEventListener("click", e => { if (!$("#alert-panel").hidden && !e.target.closest(".alerts")) alertasAbrir(false); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("#alert-panel").hidden) { alertasAbrir(false); $("#alert-btn").focus(); }
+});
 
 /* =========================================================
    Conectar canal (autorização fictícia, importação, canal ativo)
@@ -1241,7 +1312,7 @@ $("#tour").addEventListener("click", e => {
   else if (a === "voltar" && tour.passo > 0) tourIr(tour.passo - 1);
   else if (a === "proximo") { if (tour.passo < TOUR.length - 1) tourIr(tour.passo + 1); else tourFechar(true); }
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && tourAtivo() && !document.querySelector("dialog[open]")) tourFechar(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && tourAtivo() && !document.querySelector("dialog[open]") && $("#alert-panel").hidden) tourFechar(false); });
 
 // Atualiza horários relativos a cada minuto
 setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && document.activeElement?.tagName !== "INPUT") render(); }, 60000);

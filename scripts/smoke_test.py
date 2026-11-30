@@ -49,6 +49,15 @@ with sync_playwright() as p:
         if pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: Esc não fechou o tour")
         pg.reload(); pg.wait_for_timeout(500)
         if pg.locator("#tour-card").is_visible(): problemas.append(f"{nome}: tour reapareceu depois de visto")
+        # Central de alertas: sem estoque, pedidos parados, compra atrasada
+        pg.click("#alert-btn"); pg.wait_for_timeout(200)
+        pg.screenshot(path=f"{OUT}/{nome}-alertas.png")
+        textos = pg.locator(".alert-title").all_inner_texts()
+        for trecho in ["sem estoque", "há mais de 24 h", "atrasada"]:
+            if not any(trecho in t for t in textos): problemas.append(f"{nome}: alerta '{trecho}' não apareceu ({textos})")
+        pg.locator("[data-acao='alerta-ir']", has_text="Ver pedidos").click(); pg.wait_for_timeout(300)
+        if not pg.url.endswith("#pedidos") or not pg.locator("#alert-panel").is_hidden(): problemas.append(f"{nome}: 'Ver pedidos' não levou aos pedidos")
+        pg.goto(APP + "#visao-geral"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{OUT}/{nome}-visao-geral.png", full_page=True)
         pg.click("#sim-btn"); pg.wait_for_timeout(400)
         pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)

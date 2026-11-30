@@ -51,7 +51,11 @@
     </nav>
     <div class="top-actions">
       <button type="button" class="btn quiet live-btn" id="live-btn" aria-pressed="false"><span class="live-dot" aria-hidden="true"></span><span class="live-label">Vendas ao vivo</span></button>
-      <button type="button" class="btn primary" id="sim-btn">Simular venda</button>
+      <button type="button" class="btn primary" id="sim-btn">Simular<span class="sim-extra">&nbsp;venda</span></button>
+      <div class="alerts">
+        <button type="button" class="btn quiet icon-only" id="alert-btn" data-acao="alertas" aria-expanded="false" aria-controls="alert-panel" aria-label="Alertas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span class="badge" data-badge="alertas"></span></button>
+        <section class="alert-panel" id="alert-panel" aria-labelledby="alert-t" tabindex="-1" hidden><div id="alert-body"></div></section>
+      </div>
       <div class="theme">
         <button type="button" class="btn quiet theme-btn" id="theme-btn" aria-haspopup="true" aria-expanded="false" aria-controls="theme-menu" aria-label="Tema: automático"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
         <div class="theme-menu" id="theme-menu" role="menu" aria-label="Tema" hidden>
