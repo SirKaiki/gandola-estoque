@@ -459,7 +459,7 @@ function route() {
   const mudou = v !== ui.view;
   ui.view = v;
   render();
-  if (mudou) { window.scrollTo(0, 0); $("#view").focus({ preventScroll: true }); }
+  if (mudou && !tourAtivo()) { window.scrollTo(0, 0); $("#view").focus({ preventScroll: true }); }
 }
 window.addEventListener("hashchange", route);
 
@@ -480,6 +480,7 @@ function render() {
   if (focoId && $("#" + CSS.escape(focoId))) $("#" + CSS.escape(focoId)).focus();
   else if (focoSel) { const el = $(focoSel, v); if (el) el.focus(); }
   if (ui.drawerSku && $("#drawer").open) renderDrawer();
+  tourPos();
 }
 function seletorEstavel(el) {
   for (const a of ["data-filtro", "data-pfiltro", "data-acao"]) if (el.hasAttribute(a)) {
@@ -946,6 +947,7 @@ document.addEventListener("click", e => {
   const id = el.dataset.id;
   switch (el.dataset.acao) {
     case "abrir": abrirProduto(id); break;
+    case "tour": tourIniciar(); break;
     case "fechar": $("#drawer").close(); break;
     case "tabela-grafico": ui.tabelaGrafico = !ui.tabelaGrafico; render(); break;
     case "separar": mudarPedido(id, "separar"); break;
@@ -1043,13 +1045,98 @@ $("#drawer").addEventListener("close", () => { ui.drawerSku = null; });
 
 let toastT;
 function toast(msg) {
+  if (tourAtivo()) return; // o cartão do tour já explica o que aconteceu
   const t = $("#toast");
   t.textContent = msg; t.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200);
 }
 
+/* =========================================================
+   Tour guiado (primeira visita; dá para pular e repetir)
+   ========================================================= */
+const TOUR_KEY = "cais-tour";
+const TOUR = [
+  { view: "visao-geral", alvo: ".dock-event", titulo: "Uma venda acabou de entrar", texto: "Simulamos uma venda agora. Toda venda, de qualquer canal, aparece aqui com o pedido e o valor.", antes: () => simularVenda() },
+  { view: "visao-geral", alvo: ".dock-right", titulo: "Os outros canais se atualizam sozinhos", texto: "O Cais desconta a venda do estoque único e publica a nova quantidade em todos os canais. O estoque de segurança fica fora dos anúncios." },
+  { view: "estoque", alvo: "#view .panel", titulo: "Um estoque só, com cobertura em dias", texto: "Físico, reservado e disponível de cada produto, e quantos dias o estoque dura no ritmo somado dos canais. Clique num produto para ver preço e lucro por canal." },
+  { view: "reposicao", alvo: "#view .panel", titulo: "Reposição antes de faltar", texto: "O Cais sugere o que comprar pelo giro e pelo prazo de cada fornecedor e gera o pedido de compra. Ao receber a mercadoria, os anúncios voltam sozinhos." },
+  { view: "canais", alvo: ".ch-grid", titulo: "Cada canal sob controle", texto: "Pause as vendas de um canal inteiro sem mexer no estoque ou sincronize na hora. Use Simular venda e Vendas ao vivo para ver tudo acontecendo." }
+];
+const tour = { passo: -1, rolar: false, vendeu: false };
+const tourAtivo = () => tour.passo >= 0;
+function tourVisto() { try { return localStorage.getItem(TOUR_KEY) === "visto"; } catch (e) { return true; } }
+function tourMarcar() { try { localStorage.setItem(TOUR_KEY, "visto"); } catch (e) { /* segue sem lembrar */ } }
+
+function tourIniciar() {
+  $$("dialog[open]").forEach(d => d.close());
+  $("#tour").hidden = false;
+  tour.vendeu = false;
+  tourIr(0);
+}
+function tourIr(i) {
+  tour.passo = i;
+  const p = TOUR[i];
+  $("#tour-step").textContent = `Passo ${i + 1} de ${TOUR.length}`;
+  $("#tour-title").textContent = p.titulo;
+  $("#tour-text").textContent = p.texto;
+  $('[data-tour="voltar"]').hidden = i === 0;
+  $("#tour-next").textContent = i === TOUR.length - 1 ? "Concluir" : "Próximo";
+  tour.rolar = true;
+  if (ui.view !== p.view) { ui.view = p.view; history.replaceState(null, "", "#" + p.view); }
+  if (p.antes && !tour.vendeu) { tour.vendeu = true; p.antes(); } else render();
+  $("#tour-next").focus({ preventScroll: true });
+}
+function tourFechar(concluido) {
+  tour.passo = -1;
+  $("#tour").hidden = true;
+  tourMarcar();
+  if (concluido) { location.hash = "visao-geral"; toast("Tour concluído. Para ver de novo, use Ver tour no topo da página."); }
+  $("#view").focus({ preventScroll: true });
+}
+function tourPos() {
+  if (!tourAtivo()) return;
+  const alvo = $(TOUR[tour.passo].alvo);
+  const spot = $("#tour-spot"), card = $("#tour-card");
+  if (!alvo) { spot.hidden = true; return; }
+  spot.hidden = false;
+  const topo = $(".topbar").offsetHeight + 12;
+  if (tour.rolar) {
+    tour.rolar = false;
+    window.scrollTo(0, Math.max(0, window.scrollY + alvo.getBoundingClientRect().top - topo));
+  }
+  const r = alvo.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+  const nav = $(".bottom-nav"), baixo = nav && getComputedStyle(nav).display !== "none" ? nav.offsetHeight : 0;
+  const cw = Math.min(380, vw - 32), m = 6;
+  card.style.width = `${cw}px`;
+  const ch = card.offsetHeight;
+  const sTop = Math.max(topo - m, r.top - m);
+  let sH = Math.min(r.bottom + m, vh - baixo - 8) - sTop;
+  let cTop = sTop + sH + 12;
+  if (cTop + ch > vh - baixo - 8) {
+    // Sem espaço embaixo: encurta o destaque ou põe o cartão por cima
+    const encurtado = vh - baixo - 8 - ch - 12 - sTop;
+    if (encurtado >= 96) { sH = encurtado; cTop = sTop + sH + 12; }
+    else cTop = Math.max(topo, sTop - ch - 12);
+  }
+  Object.assign(spot.style, { left: `${Math.max(4, r.left - m)}px`, top: `${sTop}px`, width: `${Math.min(vw - 8, r.width + 2 * m)}px`, height: `${Math.max(0, sH)}px` });
+  Object.assign(card.style, { left: `${Math.min(Math.max(16, r.left), vw - cw - 16)}px`, top: `${Math.max(8, cTop)}px` });
+}
+window.addEventListener("scroll", () => { if (tourAtivo()) tourPos(); }, { passive: true });
+window.addEventListener("resize", () => { if (tourAtivo()) tourPos(); });
+$("#tour").addEventListener("click", e => {
+  const b = e.target.closest("[data-tour]");
+  if (!b) return;
+  const a = b.dataset.tour;
+  if (a === "pular") tourFechar(false);
+  else if (a === "voltar" && tour.passo > 0) tourIr(tour.passo - 1);
+  else if (a === "proximo") { if (tour.passo < TOUR.length - 1) tourIr(tour.passo + 1); else tourFechar(true); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && tourAtivo() && !document.querySelector("dialog[open]")) tourFechar(false); });
+
 // Atualiza horários relativos a cada minuto
 setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && document.activeElement?.tagName !== "INPUT") render(); }, 60000);
 
 route();
+if (!tourVisto()) tourIniciar();
 })();
