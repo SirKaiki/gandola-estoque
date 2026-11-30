@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cais — estoque único para quem vende em marketplaces</title>
-<meta name="description" content="Protótipo de um hub de estoque multicanal: um estoque só, sincronizado com Mercado Livre, Shopee, Amazon e site próprio.">
+<title>Cais — um estoque só para todos os seus canais</title>
+<meta name="description" content="Vendeu no Mercado Livre? Shopee, Amazon e o site próprio se atualizam na hora. Protótipo de um hub de estoque multicanal.">
 <meta name="theme-color" content="#102A3C">
 <link rel="canonical" href="https://sirkaiki.github.io/gandola-estoque/">
 <meta property="og:type" content="website">
@@ -27,84 +27,108 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
 <link rel="preload" href="fonts/schibsted-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/schibsted-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/schibsted-grotesk-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
-<body>
-<a class="skip" href="#view">Pular para o conteúdo</a>
+<body class="landing">
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
 
 <header class="topbar">
   <div class="topbar-in">
-    <a class="brand" href="#visao-geral" aria-label="Cais, visão geral">
+    <a class="brand" href="./" aria-label="Cais, início">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7c8 0 10 9 12 9M4 13c6 0 8 3 12 3M4 19c6 0 8-3 12-3M4 25c8 0 10-9 12-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="16" y="11" width="12" height="10" rx="2.5" fill="currentColor"/></svg>
       <span>Cais</span>
     </a>
-    <nav class="tabs" aria-label="Seções">
-      <a href="#visao-geral" data-view="visao-geral">Visão geral</a>
-      <a href="#estoque" data-view="estoque">Estoque</a>
-      <a href="#pedidos" data-view="pedidos">Pedidos<span class="badge" data-badge="pedidos"></span></a>
-      <a href="#reposicao" data-view="reposicao">Reposição<span class="badge" data-badge="reposicao"></span></a>
-      <a href="#canais" data-view="canais">Canais</a>
-    </nav>
     <div class="top-actions">
-      <button type="button" class="btn quiet live-btn" id="live-btn" aria-pressed="false"><span class="live-dot" aria-hidden="true"></span><span class="live-label">Vendas ao vivo</span></button>
-      <button type="button" class="btn primary" id="sim-btn">Simular venda</button>
+      <a class="btn primary" href="app.html#visao-geral">Abrir demo</a>
     </div>
   </div>
 </header>
 
-<div class="demo-bar">
-  <p>Protótipo com dados fictícios da <strong>Loja Vértice</strong>. As vendas são simuladas e tudo fica salvo só neste navegador. <button type="button" class="link" data-reset>Restaurar dados de exemplo</button></p>
-</div>
-
-<main id="view" tabindex="-1"></main>
-
-<nav class="bottom-nav" aria-label="Seções">
-  <a href="#visao-geral" data-view="visao-geral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>Geral</a>
-  <a href="#estoque" data-view="estoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8"/></svg>Estoque</a>
-  <a href="#pedidos" data-view="pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Pedidos<span class="badge" data-badge="pedidos"></span></a>
-  <a href="#reposicao" data-view="reposicao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Reposição<span class="badge" data-badge="reposicao"></span></a>
-  <a href="#canais" data-view="canais"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c6 0 7 6 9 6M4 18c6 0 7-6 9-6M13 12h7"/></svg>Canais</a>
-</nav>
-
-<!-- Detalhe do produto -->
-<dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
-  <div class="drawer-body" id="drawer-body"></div>
-</dialog>
-
-<!-- Registrar entrada -->
-<dialog id="dlg-entrada" class="modal" aria-labelledby="entrada-title">
-  <form method="dialog" novalidate>
-    <h2 id="entrada-title">Registrar entrada</h2>
-    <p class="muted" id="entrada-produto"></p>
-    <div class="field">
-      <label for="entrada-qtd">Quantidade recebida</label>
-      <input id="entrada-qtd" type="number" inputmode="numeric" min="1" step="1">
+<main id="conteudo" tabindex="-1">
+  <section class="hero" aria-labelledby="hero-t">
+    <div class="hero-text">
+      <p class="eyebrow">Estoque multicanal para quem vende em marketplaces</p>
+      <h1 id="hero-t">Um estoque só para todos os seus canais.</h1>
+      <p class="lead">Vendeu no Mercado Livre? A Shopee, a Amazon e o site próprio se atualizam na hora. O Cais publica o mesmo estoque em todos os canais e não deixa você vender o que acabou.</p>
+      <div class="hero-cta">
+        <a class="btn primary big" href="app.html#visao-geral">Abrir demo</a>
+        <a class="btn quiet big" href="#como-funciona">Como funciona</a>
+      </div>
+      <p class="hero-note">Funciona no navegador, sem cadastro. Os dados são fictícios.</p>
     </div>
-    <p class="form-error" id="entrada-erro" role="alert"></p>
-    <div class="modal-actions">
-      <button type="button" class="btn quiet" data-close>Cancelar</button>
-      <button type="submit" class="btn primary">Registrar entrada</button>
+
+    <figure class="mini-dock" aria-labelledby="mini-cap">
+      <figcaption id="mini-cap" class="mini-cap">Simulação: cada venda atualiza os outros canais</figcaption>
+      <div class="mini-sale" aria-hidden="true">
+        <span class="channel" data-mini-canal><i class="ch-ml"></i>Mercado Livre</span>
+        <span class="mini-sale-t">Venda: 1× Fone Bluetooth TWS Preto</span>
+      </div>
+      <div class="mini-core">
+        <span class="mini-lbl">Disponível para venda</span>
+        <span class="mini-num"><span data-mini-num>172</span><small>un</small></span>
+      </div>
+      <ul class="mini-list">
+        <li data-mini-ch="ml"><span class="channel"><i class="ch-ml"></i>Mercado Livre</span><b data-mini-q>167</b></li>
+        <li data-mini-ch="sh"><span class="channel"><i class="ch-sh"></i>Shopee</span><b data-mini-q>167</b></li>
+        <li data-mini-ch="az"><span class="channel"><i class="ch-az"></i>Amazon</span><b data-mini-q>167</b></li>
+        <li data-mini-ch="site"><span class="channel"><i class="ch-site"></i>Site próprio</span><b data-mini-q>167</b></li>
+      </ul>
+    </figure>
+  </section>
+
+  <section class="lp-section" aria-labelledby="prob-t">
+    <h2 id="prob-t">Vender em quatro canais é controlar quatro estoques</h2>
+    <p class="lp-intro">Cada marketplace tem o próprio painel e a própria quantidade anunciada. Quem cuida disso à mão acaba com o mesmo problema em três versões.</p>
+    <ol class="lp-cards">
+      <li>
+        <h3>Vende o que já acabou</h3>
+        <p>A última unidade sai na Shopee, mas o Mercado Livre continua anunciando. O pedido é cancelado e a reputação da loja cai.</p>
+      </li>
+      <li>
+        <h3>Passa o dia atualizando planilha</h3>
+        <p>Cada venda vira quatro ajustes manuais. Com Black Friday, o volume não deixa ninguém acompanhar.</p>
+      </li>
+      <li>
+        <h3>Compra tarde ou compra demais</h3>
+        <p>Sem somar o ritmo de todos os canais, a reposição chega depois que o produto acabou, ou o dinheiro fica parado no depósito.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="lp-section" id="como-funciona" aria-labelledby="sol-t">
+    <h2 id="sol-t">Como o Cais resolve</h2>
+    <ol class="lp-steps">
+      <li><span class="lp-step-n" aria-hidden="true">1</span><div><h3>Conecte os canais</h3><p>Os anúncios de cada marketplace são vinculados ao mesmo SKU. O estoque físico passa a ser um só.</p></div></li>
+      <li><span class="lp-step-n" aria-hidden="true">2</span><div><h3>Venda em qualquer lugar</h3><p>Um pedido entra, o Cais reserva as unidades e atualiza a quantidade anunciada em todos os outros canais.</p></div></li>
+      <li><span class="lp-step-n" aria-hidden="true">3</span><div><h3>Reponha antes de faltar</h3><p>O giro somado dos canais e o prazo de cada fornecedor dizem o que comprar e quanto, num pedido de compra pronto.</p></div></li>
+    </ol>
+  </section>
+
+  <section class="lp-section" aria-labelledby="num-t">
+    <h2 id="num-t">O que muda na operação</h2>
+    <dl class="lp-nums">
+      <div><dt>painéis de estoque para conferir</dt><dd>4 → 1</dd></div>
+      <div><dt>da venda à atualização nos outros canais</dt><dd>segundos</dd></div>
+      <div><dt>anúncios acima do estoque real, com o estoque de segurança fora dos anúncios</dt><dd>0</dd></div>
+    </dl>
+    <p class="note">No protótipo, as vendas e a sincronização são simuladas. No produto, o tempo de atualização depende da API de cada marketplace.</p>
+  </section>
+
+  <section class="lp-final" aria-labelledby="fim-t">
+    <div>
+      <h2 id="fim-t">Veja funcionando</h2>
+      <p>Simule vendas, separe pedidos, gere uma compra e pause um canal. Leva dois minutos.</p>
     </div>
-  </form>
-</dialog>
+    <a class="btn primary big" href="app.html#visao-geral">Abrir demo</a>
+  </section>
+</main>
 
-<!-- Confirmar restauração -->
-<dialog id="dlg-reset" class="modal" aria-labelledby="reset-title">
-  <form method="dialog">
-    <h2 id="reset-title">Restaurar dados de exemplo?</h2>
-    <p class="muted">Pedidos, ajustes e compras feitos neste navegador serão substituídos pelos dados originais do protótipo.</p>
-    <div class="modal-actions">
-      <button type="button" class="btn quiet" data-close>Cancelar</button>
-      <button type="submit" class="btn primary" value="ok">Restaurar dados</button>
-    </div>
-  </form>
-</dialog>
+<footer class="lp-foot">
+  <p>Cais é um protótipo. Os dados são fictícios e o que você fizer na demo fica salvo só neste navegador.</p>
+</footer>
 
-<div class="tooltip" id="tooltip" role="presentation" hidden></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<script src="app.js" defer></script>
+<script src="landing.js" defer></script>
 </body>
 </html>

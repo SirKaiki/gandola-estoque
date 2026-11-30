@@ -13,9 +13,11 @@ Protótipo de um **hub de estoque multicanal** para quem vende em marketplaces: 
 
 Site estático, **sem build e sem dependências em tempo de execução**:
 
-- `index.html`: casca da aplicação (topo, navegação, diálogos).
+- `index.html` + `landing.js`: página de apresentação (problema, solução, números, botão "Abrir demo"). Links antigos `/#estoque` redirecionam para o app.
+- `app.html`: casca da aplicação (topo, navegação, diálogos).
 - `styles.css`: todos os estilos e os tokens de design em `:root`.
 - `app.js`: todo o JavaScript num IIFE, com dados de exemplo, estado, cálculos, telas, eventos e simulação.
+- `og.png`: prévia de link 1200×630, gerada por `scripts/make_og.py` a partir de `scripts/og/og.html`.
 - `fonts/`: Schibsted Grotesk em woff2, licença OFL.
 - `favicon.svg`
 
@@ -32,7 +34,7 @@ Conceitos do domínio:
 ## Regras que não podem ser quebradas
 
 ### Segurança
-- A **CSP** está na `<meta>` do `index.html`: `script-src 'self'; style-src 'self'`. Não use scripts inline, `style="..."` em HTML gerado nem `on*=` em atributos. Para larguras dinâmicas, defina `data-w` e aplique via `el.style` no `pos()`, porque o CSSOM é permitido.
+- A **CSP** está na `<meta>` do `index.html` e do `app.html`: `script-src 'self'; style-src 'self'`. Não use scripts inline, `style="..."` em HTML gerado nem `on*=` em atributos. Para larguras dinâmicas, defina `data-w` e aplique via `el.style` no `pos()`, porque o CSSOM é permitido.
 - **Todo valor interpolado em HTML passa por `esc()`**, inclusive IDs, SKUs, números de pedido e textos de log.
 - Todo campo novo salvo no `localStorage` precisa entrar em `clean()`.
 - Sem CDNs nem requisições externas. Fontes, ícones e imagens ficam no repositório.
@@ -56,6 +58,8 @@ Conceitos do domínio:
 python3 -m http.server 8000
 python3 scripts/smoke_test.py http://localhost:8000/
 ```
+
+Se o Chromium do Playwright não estiver instalado, defina `CHROME_PATH` (no ambiente na nuvem: `/opt/pw-browsers/chromium`).
 
 O teste de fumaça (Playwright) percorre todas as telas no desktop e no celular, simula vendas, separa e envia pedidos, gera e recebe compras, pausa um canal e tenta injetar HTML pelo `localStorage`. Ele falha se aparecer erro no console, requisição externa ou HTML injetado. Rode o teste e **olhe os screenshots** em `scripts/out/` antes de dar qualquer tarefa por concluída.
 
