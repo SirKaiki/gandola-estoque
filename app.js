@@ -259,12 +259,27 @@ const time = v => { const n = Number(v); return Number.isFinite(n) && n > 1e12 &
 function clean(s) {
   if (!s || s.v !== 1 || !Array.isArray(s.produtos)) return null;
   const produtos = [];
+  const vistos = new Set();
   for (const p of s.produtos.slice(0, 500)) {
-    if (!p || !SKU_OK.test(p.sku)) continue;
+    if (!p || !SKU_OK.test(p.sku) || vistos.has(p.sku)) continue;
     const base = CATALOGO.find(c => c[0] === p.sku);
-    if (!base) continue;
     const fisico = num(p.fisico), seguranca = num(p.seguranca, 1e5);
     if (fisico === null || seguranca === null) continue;
+    if (!base) {
+      // Produto importado por CSV: tudo vem do armazenamento, então tudo é validado
+      const nome = txt(p.nome, 80).trim(), custo = num(p.custo, 1e6), preco = num(p.preco, 1e6), prazo = num(p.prazo, 365);
+      if (p.importado !== true || !nome || custo === null || !(preco > 0) || !(prazo >= 1)) continue;
+      vistos.add(p.sku);
+      produtos.push({
+        sku: p.sku, nome, variacao: txt(p.variacao, 60), categoria: txt(p.categoria, 40) || "Sem categoria", custo, preco,
+        fisico: Math.round(fisico), seguranca: Math.round(seguranca), prazo: Math.round(prazo), fornecedor: txt(p.fornecedor, 60) || "Fornecedor não informado",
+        importado: true,
+        giro: Object.fromEntries(ALL_IDS.map(c => [c, 0])),
+        canais: Object.fromEntries(ALL_IDS.map(c => [c, !(p.canais && p.canais[c] === false)]))
+      });
+      continue;
+    }
+    vistos.add(p.sku);
     produtos.push({
       sku: p.sku, nome: base[1], variacao: base[2], categoria: base[3], custo: base[4], preco: base[5],
       fisico: Math.round(fisico), seguranca: Math.round(seguranca), prazo: base[8], fornecedor: FORN[base[9]],
@@ -272,7 +287,7 @@ function clean(s) {
       canais: Object.fromEntries(ALL_IDS.map(c => [c, !(p.canais && p.canais[c] === false)]))
     });
   }
-  if (produtos.length !== CATALOGO.length) return null;
+  if (!CATALOGO.every(c => vistos.has(c[0]))) return null;
   const skus = new Set(produtos.map(p => p.sku));
   const itensOk = it => Array.isArray(it) && it.length > 0 && it.length <= 20 && it.every(i => i && skus.has(i.sku) && num(i.qtd, 1e5) > 0 && num(i.preco ?? i.custo, 1e6) !== null);
   const pedidos = (Array.isArray(s.pedidos) ? s.pedidos : []).slice(0, 3000).filter(o =>
@@ -313,7 +328,7 @@ save();
 
 /* ---------- cálculos ---------- */
 const prod = sku => state.produtos.find(p => p.sku === sku);
-const nomeCompleto = p => `${p.nome} ${p.variacao}`;
+const nomeCompleto = p => (p.variacao ? `${p.nome} ${p.variacao}` : p.nome);
 const ABERTOS = new Set(["novo", "separacao"]);
 
 function reservado(sku) {
@@ -766,11 +781,11 @@ function viewEstoque() {
     const fill = Math.min(1, d / (p.prazo * 2));
     const fillCls = s.rank <= 1 ? "bad" : s.rank === 2 ? "warn" : "good";
     return `<tr class="clickable" data-acao="abrir" data-id="${esc(p.sku)}" tabindex="0">
-      <td class="span"><div class="prod"><span class="thumb" aria-hidden="true">${esc(iniciais(p))}</span><div><span class="prod-name">${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}</span></div></div></td>
+      <td class="span"><div class="prod"><span class="thumb" aria-hidden="true">${esc(iniciais(p))}</span><div><span class="prod-name">${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}${p.importado ? ` <span class="tag">Importado</span>` : ""}</span></div></div></td>
       <td class="num" data-label="Físico">${nf.format(p.fisico)}</td>
       <td class="num hide-sm" data-label="Reservado">${nf.format(reservado(p.sku))}</td>
       <td class="num" data-label="Disponível"><span class="qty-strong">${nf.format(disponivel(p))}</span></td>
-      <td data-label="Cobertura"><div class="cover"><div class="cover-bar"><div class="cover-fill ${fillCls}" data-w="${(fill * 100).toFixed(0)}"></div></div><small>${d === Infinity ? "Sem vendas" : `${nf.format(Math.floor(d))} dias, prazo de ${p.prazo}`}</small></div></td>
+      <td data-label="Cobertura"><div class="cover"><div class="cover-bar"><div class="cover-fill ${fillCls}" data-w="${(fill * 100).toFixed(0)}"></div></div><small>${d === Infinity ? "Sem vendas" : `${plural(Math.floor(d), "dia", "dias")}, prazo de ${p.prazo}`}</small></div></td>
       <td data-label="Canais"><span class="chdots" aria-label="Anunciado em ${canaisPublicando(p).length} de ${CH_IDS.length} canais">${CH_IDS.map(c => `<i class="ch-${c}${publicado(p, c) > 0 ? "" : " off"}" title="${esc(CH[c].nome)}: ${publicado(p, c) > 0 ? `${publicado(p, c)} anunciadas` : "pausado"}"></i>`).join("")}</span></td>
       <td class="right">${statusChip(s)}</td>
     </tr>`;
@@ -778,6 +793,7 @@ function viewEstoque() {
   return `
   <div class="page-head">
     <div><h1>Estoque</h1><p>${plural(state.produtos.length, "produto", "produtos")}, ${brl0.format(valor)} em mercadoria a preço de custo. Disponível é o físico menos o que já foi vendido e ainda não saiu.</p></div>
+    <div class="btn-row"><button type="button" class="btn quiet" data-acao="importar">Importar CSV</button><button type="button" class="btn quiet" data-acao="exportar-estoque">Exportar CSV</button></div>
   </div>
   <section class="panel">
     <div class="toolbar">
@@ -813,7 +829,7 @@ function kitsHTML(q) {
       <tbody>${rows}</tbody></table></div>
   </section>`;
 }
-const iniciais = p => p.nome.split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+const iniciais = p => (p.nome.split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0]).join("") || p.sku.slice(0, 2)).toUpperCase();
 
 /* ---------- Drawer do produto ---------- */
 function abrirProduto(sku) {
@@ -843,7 +859,7 @@ function renderDrawer() {
   if (!p) return;
   const s = situacao(p);
   const d = cobertura(p);
-  const maxGiro = Math.max(...CH_IDS.map(c => p.giro[c]));
+  const maxGiro = Math.max(...CH_IDS.map(c => p.giro[c])) || 1;
   $("#drawer-body").innerHTML = `
     <div class="drawer-head">
       <div><h2 id="drawer-title">${esc(nomeCompleto(p))}</h2><p>${esc(p.sku)}. Fornecedor: ${esc(p.fornecedor)}, entrega em ${p.prazo} dias.</p></div>
@@ -909,7 +925,7 @@ function viewPedidos() {
   return `
   <div class="page-head">
     <div><h1>Pedidos</h1><p>Pedidos de todos os canais numa fila só. Ao marcar como enviado, o Cais dá baixa no estoque físico.</p></div>
-    ${novos ? `<button type="button" class="btn primary" data-acao="separar-todos">Separar todos (${novos})</button>` : ""}
+    <div class="btn-row"><button type="button" class="btn quiet" data-acao="exportar-pedidos">Exportar CSV</button>${novos ? `<button type="button" class="btn primary" data-acao="separar-todos">Separar todos (${novos})</button>` : ""}</div>
   </div>
   <section class="panel">
     <div class="toolbar"><div class="seg" role="group" aria-label="Filtrar pedidos">${Object.entries(grupos).map(([k, l]) => `<button type="button" data-pfiltro="${k}" aria-pressed="${ui.filtroPedidos === k}">${l} <span class="n">${cont(k)}</span></button>`).join("")}</div></div>
@@ -1071,6 +1087,10 @@ document.addEventListener("click", e => {
     case "conectar": conectarAbrir(id); break;
     case "alertas": alertasAbrir($("#alert-panel").hidden); break;
     case "alerta-ir": alertaIr(id); break;
+    case "importar": abrirImportacao(); break;
+    case "modelo-csv": baixarModelo(); break;
+    case "exportar-estoque": exportarEstoque(); break;
+    case "exportar-pedidos": exportarPedidos(); break;
     case "fechar": $("#drawer").close(); break;
     case "tabela-grafico": ui.tabelaGrafico = !ui.tabelaGrafico; render(); break;
     case "separar": mudarPedido(id, "separar"); break;
@@ -1173,6 +1193,173 @@ function toast(msg) {
   t.textContent = msg; t.classList.add("show");
   clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200);
 }
+
+/* =========================================================
+   CSV: exportar relatórios e importar produtos (tudo no navegador)
+   ========================================================= */
+// Planilhas executam células que começam com = + - @: prefixa com apóstrofo.
+const celula = v => {
+  let t = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+  return /[;"\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+};
+const dec = (v, casas = 2) => Number(v).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas, useGrouping: false });
+function baixarCSV(nome, linhas) {
+  const txt = "﻿" + linhas.map(l => l.map(celula).join(";")).join("\r\n") + "\r\n";
+  const url = URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = nome; a.hidden = true;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function exportarEstoque() {
+  const linhas = [["SKU", "Produto", "Variação", "Categoria", "Fornecedor", "Físico", "Reservado", "Disponível", "Segurança", "Cobertura (dias)", "Situação", "Custo", "Preço", "Valor em estoque (custo)"]];
+  state.produtos.forEach(p => {
+    const d = cobertura(p);
+    linhas.push([p.sku, p.nome, p.variacao, p.categoria, p.fornecedor, p.fisico, reservado(p.sku), disponivel(p), p.seguranca, d === Infinity ? "" : Math.floor(d), situacao(p).label, dec(p.custo), dec(p.preco), dec(p.fisico * p.custo)]);
+  });
+  baixarCSV(`cais-estoque-${isoDay(Date.now())}.csv`, linhas);
+  toast(`Relatório de estoque exportado: ${plural(state.produtos.length, "produto", "produtos")}`);
+}
+function exportarPedidos() {
+  const st = { novo: "Para separar", separacao: "Em separação", enviado: "Enviado", cancelado: "Cancelado" };
+  const linhas = [["Canal", "Pedido", "Data", "Hora", "Itens", "SKUs", "Unidades", "Total", "Situação"]];
+  state.pedidos.forEach(o => linhas.push([CH[o.canal].nome, o.numero, new Date(o.t).toLocaleDateString("pt-BR"), hhmm(o.t), descPedido(o), o.itens.map(i => i.sku).join(" + "), o.itens.reduce((s, i) => s + i.qtd, 0), dec(o.total), st[o.status]]));
+  baixarCSV(`cais-pedidos-${isoDay(Date.now())}.csv`, linhas);
+  toast(`Relatório de pedidos exportado: ${plural(state.pedidos.length, "pedido", "pedidos")}`);
+}
+function baixarModelo() {
+  baixarCSV("cais-modelo-produtos.csv", [
+    ["sku", "nome", "variacao", "categoria", "custo", "preco", "fisico", "seguranca", "prazo", "fornecedor"],
+    ["FON-BT-PRT", "", "", "", "", "", "180", "5", "", ""],
+    ["LAN-USB-RGB", "Lanterna recarregável", "USB-C", "Casa", "18,50", "59,90", "120", "5", "12", "Luz & Cia Atacado"]
+  ]);
+}
+
+// Leitor de CSV com aspas; detecta ; , ou tab pela primeira linha.
+function lerCSV(texto) {
+  const primeira = texto.split(/\r?\n/, 1)[0];
+  const sep = [";", "\t", ","].map(c => [c, primeira.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const linhas = []; let linha = [], campo = "", aspas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto[i];
+    if (aspas) {
+      if (ch === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else aspas = false; }
+      else campo += ch;
+    } else if (ch === '"') aspas = true;
+    else if (ch === sep) { linha.push(campo); campo = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && texto[i + 1] === "\n") i++;
+      linha.push(campo); linhas.push(linha); linha = []; campo = "";
+    } else campo += ch;
+  }
+  if (campo || linha.length) { linha.push(campo); linhas.push(linha); }
+  return linhas.filter(l => l.some(c => c.trim()));
+}
+const chave = t => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z ]/g, "").trim();
+const COLUNAS = {
+  sku: ["sku", "codigo"], nome: ["nome", "produto"], variacao: ["variacao"], categoria: ["categoria"],
+  custo: ["custo", "preco de custo"], preco: ["preco", "preco de venda"], fisico: ["fisico", "estoque", "quantidade", "estoque fisico"],
+  seguranca: ["seguranca", "estoque de seguranca"], prazo: ["prazo", "prazo do fornecedor"], fornecedor: ["fornecedor"]
+};
+// Aceita 1.234,56 e 1234.56
+function numeroBR(t) {
+  let v = String(t).trim().replace(/^r\$\s*/i, "");
+  if (!v) return null;
+  if (v.includes(",")) v = v.replace(/\./g, "").replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(v)) return NaN;
+  return Number(v);
+}
+
+const importacao = { novos: [], atualizados: [], erros: [] };
+function analisarCSV(texto) {
+  const res = { novos: [], atualizados: [], erros: [] };
+  const linhas = lerCSV(texto);
+  if (!linhas.length) { res.erros.push("O arquivo está vazio. Use o modelo para ver o formato."); return res; }
+  const cab = linhas[0].map(chave);
+  const col = {};
+  for (const [k, nomes] of Object.entries(COLUNAS)) { const i = cab.findIndex(c => nomes.includes(c)); if (i >= 0) col[k] = i; }
+  if (col.sku === undefined) { res.erros.push("Falta a coluna sku na primeira linha. Use o modelo para ver o formato."); return res; }
+  if (linhas.length > 501) { res.erros.push("O arquivo tem mais de 500 produtos. Divida em arquivos menores."); return res; }
+  const vistos = new Set();
+  const total = state.produtos.length;
+  linhas.slice(1).forEach((l, i) => {
+    const n = i + 2;
+    const v = k => (col[k] === undefined ? "" : String(l[col[k]] ?? "").trim());
+    const sku = v("sku").toUpperCase();
+    if (!SKU_OK.test(sku)) { res.erros.push(`Linha ${n}: SKU inválido. Use de 2 a 20 letras, números ou hífens.`); return; }
+    if (vistos.has(sku)) { res.erros.push(`Linha ${n}: SKU ${sku} repetido no arquivo. Mantenha uma linha por SKU.`); return; }
+    vistos.add(sku);
+    const inteiro = (k, max) => { const x = numeroBR(v(k)); return x === null ? null : Number.isInteger(x) && x <= max ? x : NaN; };
+    const fisico = inteiro("fisico", 1e6), seguranca = inteiro("seguranca", 1e5), prazo = inteiro("prazo", 365);
+    if (Number.isNaN(fisico)) { res.erros.push(`Linha ${n}: físico inválido. Use um número inteiro, como 120.`); return; }
+    if (Number.isNaN(seguranca)) { res.erros.push(`Linha ${n}: segurança inválida. Use um número inteiro, como 5.`); return; }
+    const existe = prod(sku);
+    if (existe) {
+      if (fisico === null && seguranca === null) { res.erros.push(`Linha ${n}: ${sku} já existe. Informe físico ou segurança para atualizar.`); return; }
+      res.atualizados.push({ sku, nome: nomeCompleto(existe), fisico, seguranca });
+      return;
+    }
+    const nome = v("nome"), custo = numeroBR(v("custo")), preco = numeroBR(v("preco"));
+    if (!nome) { res.erros.push(`Linha ${n}: falta o nome do produto novo ${sku}.`); return; }
+    if (nome.length > 80) { res.erros.push(`Linha ${n}: nome com mais de 80 caracteres. Encurte o nome.`); return; }
+    if (custo === null || Number.isNaN(custo) || custo > 1e6) { res.erros.push(`Linha ${n}: custo inválido. Use números como 18,50.`); return; }
+    if (preco === null || Number.isNaN(preco) || preco <= 0 || preco > 1e6) { res.erros.push(`Linha ${n}: preço inválido. Use números como 59,90.`); return; }
+    if (fisico === null) { res.erros.push(`Linha ${n}: falta o físico do produto novo ${sku}.`); return; }
+    if (Number.isNaN(prazo) || prazo === 0) { res.erros.push(`Linha ${n}: prazo inválido. Use dias inteiros, de 1 a 365.`); return; }
+    if (total + res.novos.length >= 500) { res.erros.push(`Linha ${n}: o limite da demo é de 500 produtos.`); return; }
+    res.novos.push({
+      sku, nome, variacao: v("variacao").slice(0, 60), categoria: v("categoria").slice(0, 40) || "Sem categoria",
+      custo, preco, fisico, seguranca: seguranca ?? 0, prazo: prazo ?? 15, fornecedor: v("fornecedor").slice(0, 60) || "Fornecedor não informado"
+    });
+  });
+  return res;
+}
+function renderImportacao() {
+  const { novos, atualizados, erros } = importacao;
+  const ok = novos.length + atualizados.length;
+  $("#importar-btn").disabled = !ok;
+  $("#importar-preview").innerHTML = !ok && !erros.length ? "" : `
+    <p class="import-sum">${ok ? `<span class="status st-good">${ICON.good}${esc(plural(novos.length, "produto novo", "produtos novos"))}</span> <span class="status st-neutral">${ICON.sync}${esc(plural(atualizados.length, "atualizado", "atualizados"))}</span>` : ""}
+      ${erros.length ? `<span class="status st-bad">${ICON.bad}${esc(plural(erros.length, "linha com erro", "linhas com erro"))}</span>` : ""}</p>
+    ${erros.length ? `<ul class="import-err">${erros.slice(0, 6).map(e => `<li>${esc(e)}</li>`).join("")}${erros.length > 6 ? `<li>E mais ${erros.length - 6}. Corrija e envie o arquivo de novo.</li>` : ""}</ul>` : ""}
+    ${ok ? `<ul class="import-ok">${[...novos.map(p => `Novo: ${p.sku}, ${p.nome}${p.variacao ? " " + p.variacao : ""}, ${p.fisico} un.`), ...atualizados.map(p => `Atualizado: ${p.sku}${p.fisico !== null ? `, físico ${p.fisico}` : ""}${p.seguranca !== null ? `, segurança ${p.seguranca}` : ""}`)].slice(0, 6).map(t => `<li>${esc(t)}</li>`).join("")}</ul>${erros.length ? `<p class="note">As linhas com erro ficam de fora. As outras podem ser importadas agora.</p>` : ""}` : ""}`;
+}
+async function lerArquivo(file) {
+  importacao.novos = []; importacao.atualizados = []; importacao.erros = [];
+  if (!file) { renderImportacao(); return; }
+  if (file.size > 1e6) { importacao.erros.push("O arquivo passa de 1 MB. Divida em arquivos menores."); renderImportacao(); return; }
+  const buf = await file.arrayBuffer();
+  let texto;
+  try { texto = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { texto = new TextDecoder("windows-1252").decode(buf); }
+  Object.assign(importacao, analisarCSV(texto.replace(/^﻿/, "")));
+  renderImportacao();
+}
+function aplicarImportacao() {
+  const { novos, atualizados } = importacao;
+  atualizados.forEach(a => {
+    const p = prod(a.sku);
+    if (a.fisico !== null) p.fisico = a.fisico;
+    if (a.seguranca !== null) p.seguranca = a.seguranca;
+  });
+  novos.forEach(n => state.produtos.push({
+    ...n, importado: true,
+    giro: Object.fromEntries(ALL_IDS.map(c => [c, 0])),
+    canais: Object.fromEntries(ALL_IDS.map(c => [c, true]))
+  }));
+  log("entrada", `Importação de CSV: ${plural(novos.length, "produto novo", "produtos novos")} e ${plural(atualizados.length, "atualizado", "atualizados")}.`);
+  save(); render();
+  $("#dlg-importar").close();
+  toast(`Produtos importados: ${novos.length} ${novos.length === 1 ? "novo" : "novos"}, ${atualizados.length} ${atualizados.length === 1 ? "atualizado" : "atualizados"}`);
+}
+function abrirImportacao() {
+  importacao.novos = []; importacao.atualizados = []; importacao.erros = [];
+  $("#importar-arquivo").value = "";
+  renderImportacao();
+  $("#dlg-importar").showModal();
+}
+$("#importar-arquivo").addEventListener("change", e => { lerArquivo(e.target.files[0]); });
+$("#dlg-importar form").addEventListener("submit", e => { e.preventDefault(); if (importacao.novos.length + importacao.atualizados.length) aplicarImportacao(); });
 
 /* =========================================================
    Central de alertas (calculada a partir do estado, nada é salvo)

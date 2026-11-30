@@ -110,6 +110,24 @@
   <div class="modal-in" id="conectar-body"></div>
 </dialog>
 
+<!-- Importar produtos -->
+<dialog id="dlg-importar" class="modal modal-wide" aria-labelledby="importar-title">
+  <form method="dialog" novalidate>
+    <h2 id="importar-title">Importar produtos</h2>
+    <p class="muted">SKU que já existe tem o físico e a segurança atualizados. SKU novo vira produto. Separe as colunas com ponto e vírgula ou vírgula.</p>
+    <p class="import-model"><button type="button" class="link" data-acao="modelo-csv">Baixar modelo de planilha</button></p>
+    <div class="field">
+      <label for="importar-arquivo">Arquivo CSV</label>
+      <input id="importar-arquivo" type="file" accept=".csv,text/csv">
+    </div>
+    <div id="importar-preview" aria-live="polite"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn quiet" data-close>Cancelar</button>
+      <button type="submit" class="btn primary" id="importar-btn" disabled>Importar produtos</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Confirmar restauração -->
 <dialog id="dlg-reset" class="modal" aria-labelledby="reset-title">
   <form method="dialog">

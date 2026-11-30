@@ -145,6 +145,40 @@ with sync_playwright() as p:
         pg.close()
     escuro.close()
 
+    # CSV: importar produtos (com linha inválida, HTML e fórmula) e exportar relatórios
+    pg = ctx.new_page(); pg.set_viewport_size({"width": 1440, "height": 900})
+    pg.on("dialog", lambda d: (problemas.append(f"CSV: diálogo nativo/XSS: {d.message}"), d.dismiss()))
+    pg.on("pageerror", lambda e: problemas.append(f"CSV erro JS: {e}"))
+    pg.goto(URL); pg.evaluate("localStorage.clear(); localStorage.setItem('cais-tour', 'visto')")
+    pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)
+    csv_path = os.path.join(OUT, "teste-import.csv")
+    with open(csv_path, "w", encoding="cp1252") as f:
+        f.write("SKU;Nome;Variação;Categoria;Custo;Preço;Físico;Segurança;Prazo;Fornecedor\n"
+                "FON-BT-PRT;;;;;;999;7;;\n"
+                "LAN-USB-RGB;Lanterna recarregável;USB-C;Casa;18,50;59,90;120;5;12;Luz & Cia Atacado\n"
+                "BAD-PRECO;Produto ruim;;;10;abc;5;;;\n"
+                "XSS-1;<img src=x onerror=alert(1)>;=HYPERLINK(\"x\");Teste;1;2;3;0;10;Forn\n")
+    pg.click("[data-acao='importar']"); pg.set_input_files("#importar-arquivo", csv_path); pg.wait_for_timeout(300)
+    pg.screenshot(path=f"{OUT}/desktop-importar.png")
+    prev = pg.locator("#importar-preview").inner_text()
+    if "Linha 4" not in prev or "2 produtos novos" not in prev or "1 atualizado" not in prev: problemas.append(f"CSV: prévia inesperada: {prev!r}")
+    pg.click("#importar-btn"); pg.wait_for_timeout(300)
+    if pg.locator("#view img").count(): problemas.append("CSV: HTML do nome importado foi renderizado")
+    if not pg.locator("#view .prod-sku", has_text="LAN-USB-RGB").count(): problemas.append("CSV: produto novo não apareceu no estoque")
+    pg.reload(); pg.wait_for_timeout(300)
+    if not pg.locator("#view .prod-sku", has_text="LAN-USB-RGB").count(): problemas.append("CSV: produto importado não sobreviveu ao recarregar (clean)")
+    pg.screenshot(path=f"{OUT}/desktop-estoque-importado.png", full_page=True)
+    with pg.expect_download() as dl: pg.click("[data-acao='exportar-estoque']")
+    txt = open(dl.value.path(), encoding="utf-8").read()
+    if not txt.startswith("\ufeffSKU;Produto"): problemas.append("CSV: exportação de estoque sem BOM ou cabeçalho")
+    if "FON-BT-PRT;Fone Bluetooth TWS;Preto;Áudio;Shenzhen Link Importação;999;" not in txt: problemas.append("CSV: físico importado não saiu na exportação")
+    if ";'=HYPERLINK" not in txt.replace('"', ""): problemas.append("CSV: fórmula exportada sem proteção")
+    pg.goto(APP + "#pedidos"); pg.wait_for_timeout(300)
+    with pg.expect_download() as dl: pg.click("[data-acao='exportar-pedidos']")
+    linhas = open(dl.value.path(), encoding="utf-8-sig", newline="").read().strip().split("\r\n")
+    if linhas[0] != "Canal;Pedido;Data;Hora;Itens;SKUs;Unidades;Total;Situação" or len(linhas) < 20: problemas.append(f"CSV: exportação de pedidos inesperada ({len(linhas)} linhas)")
+    pg.close()
+
     # Largura mínima: 360 px sem rolagem horizontal
     pg = ctx.new_page(); pg.set_viewport_size({"width": 360, "height": 740})
     pg.goto(URL); pg.evaluate("localStorage.setItem('cais-tour', 'visto')")
