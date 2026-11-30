@@ -1,436 +1,1055 @@
 (() => {
 "use strict";
 
-const STORE_KEY = "gondola-demo-v1";
-const DAY = 86400000;
-const CATEGORIAS = ["Hortifruti", "Padaria", "Açougue", "Laticínios", "Mercearia", "Bebidas", "Limpeza"];
-const MOTIVOS = {
-  entrada: ["Recebimento de fornecedor", "Devolução de cliente", "Ajuste de inventário"],
-  saida: ["Venda", "Perda por vencimento", "Avaria", "Ajuste de inventário"]
-};
-const LOSS = new Set(["Perda por vencimento", "Avaria"]);
-const VENCE_EM = 3; // dias para considerar "vencendo"
+/* =========================================================
+   Cais — protótipo de estoque multicanal
+   Tudo roda no navegador. Dados fictícios, salvos no localStorage.
+   ========================================================= */
 
-const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const nf = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const KEY = "cais-demo-v1";
+const MIN = 6e4, HOUR = 36e5, DAY = 864e5;
+const CHANNELS = [
+  { id: "ml", nome: "Mercado Livre", taxa: 0.16, ajuste: 0.08 },
+  { id: "sh", nome: "Shopee", taxa: 0.20, ajuste: 0.05 },
+  { id: "az", nome: "Amazon", taxa: 0.15, ajuste: 0.06 },
+  { id: "site", nome: "Site próprio", taxa: 0.05, ajuste: 0 }
+];
+const CH_IDS = CHANNELS.map(c => c.id);
+const CH = Object.fromEntries(CHANNELS.map(c => [c.id, c]));
+const LOJA = "Loja Vértice";
+
+/* ---------- utilidades ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const brl0 = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const nf = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const pct = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 0 });
+const uid = () => Math.random().toString(36).slice(2, 12);
+const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const isoDay = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const hhmm = t => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const hhmmss = t => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const ddmm = t => new Date(t).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const plural = (n, um, varios) => `${nf.format(n)} ${n === 1 ? um : varios}`;
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
-const today = () => startOfDay(new Date());
-const isoDate = d => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
-const parseISODate = s => { if (!s) return null; const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const daysUntil = s => { const d = parseISODate(s); return d ? Math.round((d - today()) / DAY) : null; };
-const uid = () => Math.random().toString(36).slice(2, 10);
+function quando(t) {
+  const diff = Date.now() - t;
+  if (diff < MIN) return "agora";
+  if (diff < HOUR) return `há ${Math.round(diff / MIN)} min`;
+  if (startOfDay(t) === startOfDay(Date.now())) return `hoje, ${hhmm(t)}`;
+  if (startOfDay(t) === startOfDay(Date.now()) - DAY) return `ontem, ${hhmm(t)}`;
+  return `${ddmm(t)}, ${hhmm(t)}`;
+}
 
-/* ---------- Dados de exemplo ---------- */
+/* ---------- ícones ---------- */
+const ICON = {
+  bad: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  crit: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.3 13H1.7z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.2" r=".9" fill="currentColor"/></svg>',
+  warn: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4.8V8l2.2 1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  good: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.3 8.2l1.8 1.8 3.6-3.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  dot: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/></svg>',
+  venda: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h10l-1 9H4zM6 5V4a2 2 0 0 1 4 0v1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  sync: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 0 1 9.6-3.6M13.5 8a5.5 5.5 0 0 1-9.6 3.6M12.5 1.8v2.8H9.7M3.5 14.2v-2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pausa: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.4 5.6v4.8M9.6 5.6v4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  entrada: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5.5 8 2.5l6 3v5l-6 3-6-3zM8 8.5v5M2 5.5l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  envio: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4h8v7h-8zM9.5 6.5h3l2 2.5V11h-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="4.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>',
+  close: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>'
+};
+
+/* =========================================================
+   Dados de exemplo
+   ========================================================= */
+const FORN = {
+  sz: "Shenzhen Link Importação",
+  volt: "Volt Distribuidora",
+  luz: "Luz & Cia Atacado",
+  casa: "Casa Prática Distribuidora",
+  rota: "Bolsas Rota"
+};
+// sku, nome, variação, categoria, custo, preço, físico, segurança, prazo (dias), fornecedor, giro/dia [ml, sh, az, site]
+const CATALOGO = [
+  ["FON-BT-PRT", "Fone Bluetooth TWS", "Preto", "Áudio", 38, 129.9, 190, 5, 12, "sz", [2.4, 1.8, 0.9, 0.4]],
+  ["FON-BT-BRC", "Fone Bluetooth TWS", "Branco", "Áudio", 38, 129.9, 14, 4, 12, "sz", [1.6, 1.2, 0.5, 0.3]],
+  ["CAR-20W-USBC", "Carregador turbo 20 W", "USB-C", "Energia", 21, 69.9, 350, 10, 10, "volt", [3.1, 2.6, 1.4, 0.6]],
+  ["CAB-USBC-2M", "Cabo USB-C trançado", "2 metros", "Energia", 9, 39.9, 480, 10, 10, "volt", [4.2, 5.1, 1.8, 0.9]],
+  ["SUP-CAR-MAG", "Suporte veicular magnético", "Preto", "Acessórios auto", 14, 59.9, 0, 4, 15, "sz", [1.4, 1.9, 0.6, 0.3]],
+  ["CXS-PORT-AZL", "Caixa de som portátil", "Azul", "Áudio", 72, 219.9, 40, 3, 15, "sz", [0.9, 0.6, 0.5, 0.2]],
+  ["SMW-FIT-PRT", "Smartwatch fitness", "Preto", "Wearables", 95, 289.9, 110, 3, 20, "sz", [0.8, 0.7, 0.6, 0.3]],
+  ["RNG-LGT-26", "Ring light com tripé", "26 cm", "Foto e vídeo", 48, 149.9, 95, 3, 12, "luz", [0.7, 1.1, 0.3, 0.2]],
+  ["HUB-USBC-7", "Hub USB-C 7 em 1", "Cinza espacial", "Informática", 62, 199.9, 95, 3, 15, "volt", [0.6, 0.3, 0.7, 0.3]],
+  ["MOU-SF-GRF", "Mouse sem fio silencioso", "Grafite", "Informática", 26, 89.9, 145, 5, 12, "volt", [1.3, 1.1, 0.8, 0.4]],
+  ["TEC-MEC-RGB", "Teclado mecânico RGB", "ABNT2", "Informática", 118, 349.9, 14, 2, 20, "sz", [0.5, 0.2, 0.4, 0.2]],
+  ["GAR-TERM-750", "Garrafa térmica", "750 ml inox", "Casa", 29, 99.9, 175, 5, 10, "casa", [1.6, 2.2, 0.7, 0.5]],
+  ["LUM-LED-MESA", "Luminária LED de mesa", "Branca", "Casa", 41, 139.9, 31, 3, 10, "luz", [0.7, 0.9, 0.4, 0.2]],
+  ["ORG-CABO-KIT", "Kit organizador de cabos", "12 peças", "Casa", 6, 29.9, 330, 10, 10, "casa", [2.1, 3.4, 0.6, 0.4]],
+  ["MOC-NOTE-156", "Mochila para notebook", "15,6 pol. cinza", "Acessórios", 55, 189.9, 110, 3, 15, "rota", [0.9, 0.8, 0.6, 0.4]],
+  ["CAP-IPH15-TR", "Capinha antichoque iPhone 15", "Transparente", "Celular", 4, 34.9, 420, 10, 10, "sz", [3.0, 4.5, 1.2, 0.6]],
+  ["PEL-VID-3D", "Película de vidro 3D", "Universal 6,1 pol.", "Celular", 2, 24.9, 22, 6, 10, "sz", [2.8, 4.1, 0.9, 0.5]],
+  ["PWB-10K-PRT", "Power bank 10.000 mAh", "Preto", "Energia", 44, 159.9, 125, 4, 15, "volt", [1.1, 1.4, 0.8, 0.3]]
+];
+
+function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+
+function numeroPedido(canal, r) {
+  const d = n => Array.from({ length: n }, () => Math.floor(r() * 10)).join("");
+  if (canal === "ml") return "2000" + d(9);
+  if (canal === "sh") return "2411" + d(2) + "AB" + d(5);
+  if (canal === "az") return `702-${d(7)}-${d(7)}`;
+  return "#" + (10400 + Math.floor(r() * 600));
+}
+
+function isBlackFridayWindow(t) {
+  const d = new Date(t);
+  if (d.getMonth() !== 10) return 1;
+  const day = d.getDate(), wd = d.getDay();
+  if (wd === 5 && day >= 23 && day <= 29) return 2.6;          // Black Friday
+  if ((wd === 6 && day >= 24 && day <= 30) || (wd === 0 && day >= 25)) return 1.5; // fim de semana seguinte
+  if (wd === 1 && day >= 26) return 1.7;                          // Cyber Monday
+  return 1;
+}
+
 function seed() {
-  // nome, categoria, unidade, qtd, mínimo, custo, preço, validade (dias a partir de hoje), giro diário
-  const base = [
-    ["Banana prata", "Hortifruti", "kg", 18, 30, 3.2, 5.99, 4, 14],
-    ["Tomate italiano", "Hortifruti", "kg", 42, 25, 4.1, 7.49, 6, 9],
-    ["Alface crespa", "Hortifruti", "un", 6, 15, 1.2, 2.99, 2, 8],
-    ["Batata inglesa", "Hortifruti", "kg", 80, 40, 2.6, 4.99, 20, 11],
-    ["Pão francês", "Padaria", "kg", 25, 20, 7, 14.9, 1, 22],
-    ["Bolo de fubá", "Padaria", "un", 4, 6, 6, 12.9, 3, 3],
-    ["Patinho moído", "Açougue", "kg", 13, 10, 34, 46.9, 5, 5],
-    ["Coxa e sobrecoxa de frango", "Açougue", "kg", 38, 20, 11, 16.9, 4, 8],
-    ["Leite integral 1 L", "Laticínios", "un", 120, 96, 3.9, 5.49, 12, 30],
-    ["Iogurte natural 170 g", "Laticínios", "un", 14, 24, 1.8, 3.29, -1, 6],
-    ["Muçarela fatiada", "Laticínios", "kg", 9, 8, 32, 49.9, 9, 3],
-    ["Manteiga com sal 200 g", "Laticínios", "un", 0, 12, 8.5, 13.9, 60, 4],
-    ["Arroz tipo 1 5 kg", "Mercearia", "un", 64, 40, 19.9, 27.9, 300, 9],
-    ["Feijão carioca 1 kg", "Mercearia", "un", 22, 36, 6.2, 8.99, 200, 10],
-    ["Café torrado 500 g", "Mercearia", "un", 31, 24, 14, 21.9, 180, 7],
-    ["Óleo de soja 900 ml", "Mercearia", "un", 55, 36, 5.4, 7.99, 240, 8],
-    ["Açúcar refinado 1 kg", "Mercearia", "un", 0, 30, 3.6, 4.99, 365, 9],
-    ["Macarrão espaguete 500 g", "Mercearia", "un", 48, 30, 3.1, 4.79, 300, 7],
-    ["Refrigerante cola 2 L", "Bebidas", "un", 72, 48, 6.8, 10.49, 120, 16],
-    ["Água mineral 1,5 L", "Bebidas", "un", 140, 60, 1.4, 2.99, 365, 18],
-    ["Suco de uva integral 1 L", "Bebidas", "un", 11, 12, 7.5, 11.9, 150, 3],
-    ["Cerveja lata 350 ml", "Bebidas", "un", 210, 120, 2.7, 4.29, 150, 40],
-    ["Detergente 500 ml", "Limpeza", "un", 90, 48, 1.7, 2.79, null, 9],
-    ["Sabão em pó 1,6 kg", "Limpeza", "un", 8, 18, 15, 22.9, null, 4],
-    ["Papel higiênico 12 rolos", "Limpeza", "un", 26, 20, 14, 21.9, null, 5]
-  ];
-  const t0 = today();
-  let ean = 7891000100017;
-  const produtos = base.map(([nome, categoria, unidade, qtd, minimo, custo, preco, val, giro]) => ({
-    id: uid(), nome, categoria, unidade, qtd, minimo, custo, preco,
-    ean: String(ean += 1137),
-    validade: val === null ? null : isoDate(t0.getTime() + val * DAY),
-    _giro: giro
-  }));
+  const r = rng(20261130);
+  const now = Date.now();
+  const hoje = startOfDay(now);
 
-  // Movimentações dos últimos 7 dias, determinísticas
-  let r = 7;
-  const rand = () => (r = (r * 16807) % 2147483647) / 2147483647;
-  const movs = [];
-  for (let d = 6; d >= 0; d--) {
-    const dia = t0.getTime() - d * DAY;
-    produtos.forEach(p => {
-      if (rand() < 0.55) {
-        const q = Math.max(1, Math.round(p._giro * (0.5 + rand())));
-        movs.push({ id: uid(), produtoId: p.id, tipo: "saida", qtd: q, motivo: "Venda", data: new Date(dia + (8 + rand() * 11) * 3600000).toISOString() });
-      }
-      if (rand() < 0.08) {
-        movs.push({ id: uid(), produtoId: p.id, tipo: "entrada", qtd: Math.round(p.minimo * (1 + rand())), motivo: "Recebimento de fornecedor", data: new Date(dia + (7 + rand() * 3) * 3600000).toISOString() });
-      }
+  const produtos = CATALOGO.map(([sku, nome, variacao, categoria, custo, preco, fisico, seguranca, prazo, forn, g]) => ({
+    sku, nome, variacao, categoria, custo, preco, fisico, seguranca, prazo,
+    fornecedor: FORN[forn],
+    giro: Object.fromEntries(CH_IDS.map((c, i) => [c, g[i]])),
+    canais: Object.fromEntries(CH_IDS.map(c => [c, true]))
+  }));
+  const bySku = Object.fromEntries(produtos.map(p => [p.sku, p]));
+
+  // Histórico diário (faturamento por canal) de 13 a 2 dias atrás
+  const hist = {};
+  for (let d = 13; d >= 2; d--) {
+    const t = hoje - d * DAY;
+    const wd = new Date(t).getDay();
+    const fator = isBlackFridayWindow(t) * (wd === 0 ? 0.8 : wd === 6 ? 0.9 : 1);
+    hist[isoDay(t)] = Object.fromEntries(CH_IDS.map(c => [c,
+      Math.round(produtos.reduce((s, p) => s + p.giro[c] * precoCanal(p, c) * (0.75 + r() * 0.5), 0) * fator)]));
+  }
+
+  // Pedidos individuais de ontem e de hoje
+  const pedidos = [];
+  const reservado = {};
+  const inicio = hoje - DAY;
+  const fatorOntem = isBlackFridayWindow(inicio);
+  produtos.forEach(p => CH_IDS.forEach(c => {
+    // ontem
+    const nOntem = Math.round(p.giro[c] * fatorOntem * (0.6 + r() * 0.8));
+    for (let i = 0; i < nOntem; i++) {
+      const t = inicio + (7 + r() * 16) * HOUR;
+      pedidos.push(novoPedido(p, c, r() < 0.12 ? 2 : 1, t, t < inicio + 21 * HOUR ? "enviado" : "separacao", r));
+    }
+    // hoje, proporcional às horas já passadas
+    const horas = Math.max(1, (now - hoje) / HOUR);
+    const nHoje = Math.round(p.giro[c] * isBlackFridayWindow(now) * (horas / 24) * 0.7 * (0.5 + r() * 0.9) + (r() < 0.25 ? 1 : 0));
+    for (let i = 0; i < nHoje; i++) {
+      const t = hoje + r() * (now - hoje - 2 * MIN);
+      pedidos.push(novoPedido(p, c, 1, t, "novo", r));
+    }
+  }));
+  // Garante que nenhum pedido aberto reserve mais do que existe
+  pedidos.sort((a, b) => a.t - b.t);
+  const validos = pedidos.filter(o => {
+    if (o.status === "enviado") return true;
+    const it = o.itens[0], p = bySku[it.sku];
+    const res = reservado[p.sku] || 0;
+    if (p.fisico - res < it.qtd) return false;
+    reservado[p.sku] = res + it.qtd;
+    return true;
+  });
+  validos.sort((a, b) => b.t - a.t);
+
+  const compras = [{
+    id: uid(), numero: "PC-0187", fornecedor: FORN.sz, status: "aberto",
+    t: hoje - 9 * DAY + 10 * HOUR, previsao: hoje + 6 * DAY,
+    itens: [{ sku: "SUP-CAR-MAG", qtd: 150, custo: 14 }, { sku: "FON-BT-BRC", qtd: 60, custo: 38 }]
+  }, {
+    id: uid(), numero: "PC-0183", fornecedor: FORN.volt, status: "recebido",
+    t: hoje - 13 * DAY + 15 * HOUR, previsao: hoje - 3 * DAY, recebido: hoje - 3 * DAY + 11 * HOUR,
+    itens: [{ sku: "CAB-USBC-2M", qtd: 200, custo: 9 }, { sku: "CAR-20W-USBC", qtd: 100, custo: 21 }]
+  }];
+
+  const ultimo = validos.find(o => o.status === "novo") || validos[0];
+  const atividade = [];
+  const log = (t, tipo, texto) => atividade.push({ id: uid(), t, tipo, texto });
+  log(hoje - DAY + 9 * HOUR, "pausa", "Suporte veicular magnético ficou sem estoque. Anúncios pausados em 4 canais.");
+  log(hoje - 3 * DAY + 11 * HOUR, "entrada", "Pedido de compra PC-0183 recebido: 300 unidades de Volt Distribuidora.");
+  validos.filter(o => o.t > now - 3 * HOUR).slice(0, 6).forEach(o => {
+    const p = bySku[o.itens[0].sku];
+    log(o.t, "venda", `Venda no ${CH[o.canal].nome}: ${o.itens[0].qtd}× ${p.nome} ${p.variacao}.`);
+    log(o.t + 1800, "sync", `Estoque de ${p.nome} ${p.variacao} atualizado nos outros canais.`);
+  });
+  atividade.sort((a, b) => b.t - a.t);
+
+  const st = {
+    v: 1,
+    produtos,
+    pedidos: validos,
+    hist,
+    compras,
+    atividade,
+    canais: Object.fromEntries(CH_IDS.map(c => [c, { ativo: true, sync: now - Math.floor(r() * 50) * 1000 }])),
+    dock: null
+  };
+  if (ultimo) {
+    const p = bySku[ultimo.itens[0].sku];
+    const depois = p.fisico - (reservado[p.sku] || 0);
+    st.dock = { pedidoId: ultimo.id, sku: p.sku, antes: depois + (ultimo.status === "enviado" ? 0 : ultimo.itens[0].qtd), depois, t: ultimo.t };
+  }
+  return st;
+}
+
+function precoCanal(p, c) { return Math.floor(p.preco * (1 + CH[c].ajuste)) + 0.9; }
+
+function novoPedido(p, canal, qtd, t, status, r = Math.random) {
+  const preco = precoCanal(p, canal);
+  return { id: uid(), canal, numero: numeroPedido(canal, r), itens: [{ sku: p.sku, qtd, preco }], total: Math.round(preco * qtd * 100) / 100, status, t };
+}
+
+/* =========================================================
+   Estado + validação do que vem do localStorage
+   ========================================================= */
+const SKU_OK = /^[A-Z0-9-]{2,20}$/;
+const ID_OK = /^[a-z0-9]{4,16}$/;
+const STATUS_PED = ["novo", "separacao", "enviado", "cancelado"];
+const TIPOS_LOG = ["venda", "sync", "pausa", "entrada", "envio"];
+const num = (v, max = 1e7) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
+const txt = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+const time = v => { const n = Number(v); return Number.isFinite(n) && n > 1e12 && n < 4e12 ? n : null; };
+
+function clean(s) {
+  if (!s || s.v !== 1 || !Array.isArray(s.produtos)) return null;
+  const produtos = [];
+  for (const p of s.produtos.slice(0, 500)) {
+    if (!p || !SKU_OK.test(p.sku)) continue;
+    const base = CATALOGO.find(c => c[0] === p.sku);
+    if (!base) continue;
+    const fisico = num(p.fisico), seguranca = num(p.seguranca, 1e5);
+    if (fisico === null || seguranca === null) continue;
+    produtos.push({
+      sku: p.sku, nome: base[1], variacao: base[2], categoria: base[3], custo: base[4], preco: base[5],
+      fisico: Math.round(fisico), seguranca: Math.round(seguranca), prazo: base[8], fornecedor: FORN[base[9]],
+      giro: Object.fromEntries(CH_IDS.map((c, i) => [c, base[10][i]])),
+      canais: Object.fromEntries(CH_IDS.map(c => [c, !(p.canais && p.canais[c] === false)]))
     });
   }
-  const iog = produtos.find(p => p.nome.startsWith("Iogurte"));
-  movs.push({ id: uid(), produtoId: iog.id, tipo: "saida", qtd: 4, motivo: "Perda por vencimento", data: new Date(t0.getTime() + 8.5 * 3600000).toISOString() });
-  produtos.forEach(p => delete p._giro);
-  movs.sort((a, b) => b.data.localeCompare(a.data));
-  return { produtos, movs };
+  if (produtos.length !== CATALOGO.length) return null;
+  const skus = new Set(produtos.map(p => p.sku));
+  const itensOk = it => Array.isArray(it) && it.length > 0 && it.length <= 20 && it.every(i => i && skus.has(i.sku) && num(i.qtd, 1e5) > 0 && num(i.preco ?? i.custo, 1e6) !== null);
+  const pedidos = (Array.isArray(s.pedidos) ? s.pedidos : []).slice(0, 3000).filter(o =>
+    o && ID_OK.test(o.id) && CH[o.canal] && STATUS_PED.includes(o.status) && time(o.t) && itensOk(o.itens) && num(o.total, 1e8) !== null
+  ).map(o => ({ id: o.id, canal: o.canal, numero: txt(o.numero, 32), itens: o.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), preco: Number(i.preco) })), total: Number(o.total), status: o.status, t: time(o.t) }));
+  const hist = {};
+  if (s.hist && typeof s.hist === "object") for (const [k, v] of Object.entries(s.hist).slice(0, 60)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") hist[k] = Object.fromEntries(CH_IDS.map(c => [c, num(v[c], 1e8) ?? 0]));
+  }
+  const compras = (Array.isArray(s.compras) ? s.compras : []).slice(0, 200).filter(c =>
+    c && ID_OK.test(c.id) && ["aberto", "recebido"].includes(c.status) && time(c.t) && time(c.previsao) && itensOk(c.itens)
+  ).map(c => ({ id: c.id, numero: txt(c.numero, 16), fornecedor: txt(c.fornecedor, 60), status: c.status, t: time(c.t), previsao: time(c.previsao), recebido: time(c.recebido) || undefined, itens: c.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), custo: Number(i.custo) })) }));
+  const atividade = (Array.isArray(s.atividade) ? s.atividade : []).slice(0, 80).filter(a =>
+    a && ID_OK.test(a.id) && TIPOS_LOG.includes(a.tipo) && time(a.t) && typeof a.texto === "string"
+  ).map(a => ({ id: a.id, t: time(a.t), tipo: a.tipo, texto: txt(a.texto, 200) }));
+  const canais = Object.fromEntries(CH_IDS.map(c => [c, { ativo: !(s.canais && s.canais[c] && s.canais[c].ativo === false), sync: (s.canais && s.canais[c] && time(s.canais[c].sync)) || Date.now() }]));
+  let dock = null;
+  if (s.dock && skus.has(s.dock.sku) && num(s.dock.antes) !== null && num(s.dock.depois) !== null && time(s.dock.t)) {
+    dock = { pedidoId: txt(s.dock.pedidoId, 16), sku: s.dock.sku, antes: Number(s.dock.antes), depois: Number(s.dock.depois), t: time(s.dock.t) };
+  }
+  return { v: 1, produtos, pedidos, hist, compras, atividade, canais, dock };
 }
 
-/* ---------- Estado ---------- */
-let state;
-// Valida tudo que vem do localStorage: dados corrompidos ou alterados à mão
-// são descartados em vez de quebrar a página ou entrar no HTML.
-const UNIDADES = new Set(["un", "kg", "cx"]);
-const ISO_DIA = /^\d{4}-\d{2}-\d{2}$/;
-const ID_OK = /^[a-z0-9]{1,16}$/;
-const num = (v, max = 1e7) => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
-const txt = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
-function cleanProduto(p) {
-  if (!p || typeof p !== "object" || !ID_OK.test(p.id)) return null;
-  const nome = txt(p.nome, 120).trim();
-  const qtd = num(p.qtd), minimo = num(p.minimo);
-  if (!nome || qtd === null || minimo === null) return null;
-  return {
-    id: p.id, nome,
-    ean: txt(p.ean, 20).replace(/\D/g, ""),
-    categoria: CATEGORIAS.includes(p.categoria) ? p.categoria : "Mercearia",
-    unidade: UNIDADES.has(p.unidade) ? p.unidade : "un",
-    qtd, minimo,
-    custo: num(p.custo, 1e6) ?? 0, preco: num(p.preco, 1e6) ?? 0,
-    validade: typeof p.validade === "string" && ISO_DIA.test(p.validade) ? p.validade : null
-  };
-}
-function cleanMov(m, ids) {
-  if (!m || typeof m !== "object" || !ID_OK.test(m.id) || !ids.has(m.produtoId)) return null;
-  const tipo = m.tipo === "entrada" || m.tipo === "saida" ? m.tipo : null;
-  const qtd = num(m.qtd);
-  const data = typeof m.data === "string" && !Number.isNaN(Date.parse(m.data)) ? new Date(m.data).toISOString() : null;
-  if (!tipo || !qtd || !data || !MOTIVOS[tipo].includes(m.motivo)) return null;
-  return { id: m.id, produtoId: m.produtoId, tipo, qtd, motivo: m.motivo, data };
-}
 function load() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw && raw.length < 2e6) {
-      const s = JSON.parse(raw);
-      if (s && Array.isArray(s.produtos) && Array.isArray(s.movs)) {
-        const produtos = s.produtos.slice(0, 5000).map(cleanProduto).filter(Boolean);
-        const ids = new Set(produtos.map(p => p.id));
-        const movs = s.movs.slice(0, 20000).map(m => cleanMov(m, ids)).filter(Boolean);
-        if (produtos.length) return { produtos, movs };
-      }
-    }
-  } catch (e) { /* armazenamento indisponível ou dados inválidos */ }
+    const raw = localStorage.getItem(KEY);
+    if (raw && raw.length < 3e6) { const s = clean(JSON.parse(raw)); if (s) return s; }
+  } catch (e) { /* dados inválidos ou armazenamento indisponível */ }
   return seed();
 }
-function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* segue só em memória */ }
-}
-state = load();
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* segue em memória */ } }
+
+let state = load();
 save();
 
-const byId = id => state.produtos.find(p => p.id === id);
-const fmtQty = (q, un) => `${nf.format(q)} ${esc(un)}`;
+/* ---------- cálculos ---------- */
+const prod = sku => state.produtos.find(p => p.sku === sku);
+const nomeCompleto = p => `${p.nome} ${p.variacao}`;
+const ABERTOS = new Set(["novo", "separacao"]);
 
-function statusOf(p) {
-  const dias = daysUntil(p.validade);
-  if (dias !== null && dias < 0) return { key: "vencido", rank: 0, label: "Vencido", cls: "bad" };
-  if (p.qtd <= 0) return { key: "ruptura", rank: 1, label: "Sem estoque", cls: "bad" };
-  if (dias !== null && dias <= VENCE_EM) return { key: "vencendo", rank: 2, label: dias === 0 ? "Vence hoje" : `Vence em ${dias} ${dias === 1 ? "dia" : "dias"}`, cls: "warn" };
-  if (p.qtd <= p.minimo) return { key: "baixo", rank: 3, label: "Repor", cls: "warn" };
-  return { key: "ok", rank: 9, label: "Em dia", cls: "" };
+function reservado(sku) {
+  let n = 0;
+  for (const o of state.pedidos) if (ABERTOS.has(o.status)) for (const i of o.itens) if (i.sku === sku) n += i.qtd;
+  return n;
 }
-const attention = () => state.produtos.map(p => ({ p, s: statusOf(p) })).filter(x => x.s.rank < 9).sort((a, b) => a.s.rank - b.s.rank || a.p.nome.localeCompare(b.p.nome));
+const disponivel = p => Math.max(0, p.fisico - reservado(p.sku));
+const publicado = (p, c) => (state.canais[c].ativo && p.canais[c]) ? Math.max(0, disponivel(p) - p.seguranca) : 0;
+const giroTotal = p => CH_IDS.reduce((s, c) => s + p.giro[c], 0);
+const cobertura = p => { const g = giroTotal(p); return g > 0 ? disponivel(p) / g : Infinity; };
+function emTransito(sku) {
+  let n = 0;
+  for (const c of state.compras) if (c.status === "aberto") for (const i of c.itens) if (i.sku === sku) n += i.qtd;
+  return n;
+}
 
-/* ---------- Navegação ---------- */
-let current = "hoje";
-const ui = { busca: "", cat: "Todas", movFiltro: "todas" };
-function go(view, focus = true) {
-  current = view;
-  $$("[data-view]").forEach(b => b.setAttribute("aria-current", b.dataset.view === view ? "page" : "false"));
+function situacao(p) {
+  const d = cobertura(p);
+  if (disponivel(p) <= 0) return { key: "ruptura", rank: 0, cls: "st-bad", icon: ICON.bad, label: "Sem estoque" };
+  if (d < p.prazo) return { key: "critico", rank: 1, cls: "st-bad", icon: ICON.crit, label: `Acaba em ${Math.max(1, Math.floor(d))} ${Math.floor(d) <= 1 ? "dia" : "dias"}` };
+  if (d < p.prazo + 7) return { key: "atencao", rank: 2, cls: "st-warn", icon: ICON.warn, label: "Repor em breve" };
+  return { key: "ok", rank: 3, cls: "st-good", icon: ICON.good, label: "Saudável" };
+}
+const statusChip = s => `<span class="status ${s.cls}">${s.icon}${esc(s.label)}</span>`;
+const chChip = (c, nome = CH[c].nome) => `<span class="channel ch-${c}"><i aria-hidden="true"></i>${esc(nome)}</span>`;
+
+function sugestaoCompra(p) {
+  const alvo = giroTotal(p) * (p.prazo + 30);
+  return Math.max(0, Math.ceil((alvo - disponivel(p) - emTransito(p.sku)) / 10) * 10);
+}
+function precisaRepor(p) {
+  const s = situacao(p);
+  if (s.rank > 2) return false;
+  const coberturaComTransito = (disponivel(p) + emTransito(p.sku)) / giroTotal(p);
+  return coberturaComTransito < p.prazo + 7;
+}
+
+function log(tipo, texto) {
+  state.atividade.unshift({ id: uid(), t: Date.now(), tipo, texto });
+  state.atividade = state.atividade.slice(0, 80);
+}
+function canaisPublicando(p) { return CH_IDS.filter(c => publicado(p, c) > 0); }
+
+/* =========================================================
+   Ações
+   ========================================================= */
+function simularVenda() {
+  const opcoes = [];
+  for (const p of state.produtos) for (const c of CH_IDS) {
+    const pub = publicado(p, c);
+    if (pub > 0) opcoes.push({ p, c, w: p.giro[c], pub });
+  }
+  if (!opcoes.length) { toast("Nenhum anúncio com estoque. Registre uma entrada ou receba um pedido de compra."); return; }
+  let x = Math.random() * opcoes.reduce((s, o) => s + o.w, 0);
+  const pick = opcoes.find(o => (x -= o.w) <= 0) || opcoes[0];
+  const { p, c } = pick;
+  const qtd = Math.min(pick.pub, Math.random() < 0.15 ? 2 : 1);
+  const antes = disponivel(p);
+  const canaisAntes = canaisPublicando(p);
+  const o = novoPedido(p, c, qtd, Date.now(), "novo");
+  state.pedidos.unshift(o);
+  const depois = disponivel(p);
+  state.dock = { pedidoId: o.id, sku: p.sku, antes, depois, t: o.t };
+  CH_IDS.forEach(id => { if (state.canais[id].ativo) state.canais[id].sync = Date.now(); });
+  log("venda", `Venda no ${CH[c].nome}: ${qtd}× ${nomeCompleto(p)}.`);
+  const canaisDepois = canaisPublicando(p);
+  if (canaisAntes.length && !canaisDepois.length) {
+    log("pausa", `${nomeCompleto(p)} chegou ao estoque de segurança. Anúncios pausados em ${plural(canaisAntes.length, "canal", "canais")}.`);
+  } else {
+    log("sync", `Estoque de ${nomeCompleto(p)} atualizado em ${plural(canaisDepois.length, "canal", "canais")}: ${plural(publicado(p, canaisDepois[0] || c), "unidade", "unidades")} à venda.`);
+  }
+  ui.animar = true;
+  save(); render();
+  toast(`Nova venda no ${CH[c].nome}: ${qtd}× ${p.nome}. Estoque sincronizado.`);
+}
+
+function mudarPedido(id, acao) {
+  const o = state.pedidos.find(x => x.id === id);
+  if (!o) return;
+  const p = prod(o.itens[0].sku);
+  const desc = `${CH[o.canal].nome} ${o.numero}`;
+  if (acao === "separar" && o.status === "novo") { o.status = "separacao"; toast(`Pedido ${desc} em separação`); }
+  else if (acao === "enviar" && o.status === "separacao") {
+    o.status = "enviado";
+    o.itens.forEach(i => { const q = prod(i.sku); q.fisico = Math.max(0, q.fisico - i.qtd); });
+    log("envio", `Pedido ${desc} enviado. Baixa de ${plural(o.itens[0].qtd, "unidade", "unidades")} de ${nomeCompleto(p)}.`);
+    toast(`Pedido ${desc} marcado como enviado`);
+  } else if (acao === "cancelar" && ABERTOS.has(o.status)) {
+    const antes = canaisPublicando(p).length;
+    o.status = "cancelado";
+    const depois = canaisPublicando(p).length;
+    log("sync", `Pedido ${desc} cancelado. ${plural(o.itens[0].qtd, "unidade voltou", "unidades voltaram")} para os anúncios${depois > antes ? ", que foram reativados" : ""}.`);
+    toast(`Pedido ${desc} cancelado. Estoque devolvido aos canais.`);
+  } else return;
+  save(); render();
+}
+
+function separarTodos() {
+  let n = 0;
+  state.pedidos.forEach(o => { if (o.status === "novo") { o.status = "separacao"; n++; } });
+  if (!n) return;
+  save(); render();
+  toast(`${plural(n, "pedido foi para", "pedidos foram para")} separação`);
+}
+
+function entradaEstoque(sku, qtd, origem) {
+  const p = prod(sku);
+  const antes = canaisPublicando(p).length;
+  p.fisico += qtd;
+  const depois = canaisPublicando(p).length;
+  log("entrada", `${origem}: +${plural(qtd, "unidade", "unidades")} de ${nomeCompleto(p)}.`);
+  if (depois > antes) log("sync", `${nomeCompleto(p)} voltou a ser anunciado em ${plural(depois, "canal", "canais")}.`);
+}
+
+function gerarCompras(itens) {
+  const porForn = {};
+  itens.forEach(({ p, qtd }) => { (porForn[p.fornecedor] = porForn[p.fornecedor] || []).push({ sku: p.sku, qtd, custo: p.custo, prazo: p.prazo }); });
+  const ultimoNum = state.compras.reduce((m, c) => Math.max(m, parseInt(c.numero.replace(/\D/g, ""), 10) || 0), 180);
+  let n = ultimoNum;
+  const criados = [];
+  Object.entries(porForn).forEach(([fornecedor, its]) => {
+    n++;
+    const prazo = Math.max(...its.map(i => i.prazo));
+    const pc = { id: uid(), numero: `PC-${String(n).padStart(4, "0")}`, fornecedor, status: "aberto", t: Date.now(), previsao: startOfDay(Date.now()) + prazo * DAY, itens: its.map(({ sku, qtd, custo }) => ({ sku, qtd, custo })) };
+    state.compras.unshift(pc);
+    criados.push(pc);
+  });
+  return criados;
+}
+
+function receberCompra(id) {
+  const c = state.compras.find(x => x.id === id);
+  if (!c || c.status !== "aberto") return;
+  c.itens.forEach(i => entradaEstoque(i.sku, i.qtd, `Pedido de compra ${c.numero} recebido`));
+  c.status = "recebido"; c.recebido = Date.now();
+  save(); render();
+  toast(`Pedido de compra ${c.numero} recebido. Estoque e anúncios atualizados.`);
+}
+
+function sincronizarCanal(c) {
+  state.canais[c].sync = Date.now();
+  const n = state.produtos.filter(p => publicado(p, c) > 0).length;
+  log("sync", `${CH[c].nome} sincronizado manualmente: ${plural(n, "anúncio conferido", "anúncios conferidos")}.`);
+  save(); render();
+  toast(`${CH[c].nome} sincronizado`);
+}
+
+function alternarCanal(c, ativo) {
+  state.canais[c].ativo = ativo;
+  state.canais[c].sync = Date.now();
+  const n = state.produtos.filter(p => p.canais[c] && disponivel(p) > p.seguranca).length;
+  log(ativo ? "sync" : "pausa", ativo ? `Vendas retomadas no ${CH[c].nome}: ${plural(n, "anúncio reativado", "anúncios reativados")}.` : `Vendas pausadas no ${CH[c].nome}: ${plural(n, "anúncio pausado", "anúncios pausados")}.`);
+  save(); render();
+  toast(ativo ? `Vendas retomadas no ${CH[c].nome}` : `Vendas pausadas no ${CH[c].nome}`);
+}
+
+/* =========================================================
+   Navegação e renderização
+   ========================================================= */
+const VIEWS = ["visao-geral", "estoque", "pedidos", "reposicao", "canais"];
+const ui = {
+  view: "visao-geral",
+  busca: "",
+  filtroEstoque: "todos",
+  filtroPedidos: "novo",
+  tabelaGrafico: false,
+  selecao: new Set(),
+  qtdCompra: {},
+  drawerSku: null,
+  animar: false
+};
+
+function route() {
+  const h = location.hash.slice(1);
+  const v = VIEWS.includes(h) ? h : "visao-geral";
+  const mudou = v !== ui.view;
+  ui.view = v;
   render();
-  if (focus) { $("#main").focus({ preventScroll: true }); window.scrollTo(0, 0); }
-  try { history.replaceState(null, "", "#" + view); } catch (e) {}
+  if (mudou) { window.scrollTo(0, 0); $("#view").focus({ preventScroll: true }); }
 }
-$$("[data-view]").forEach(b => b.addEventListener("click", () => go(b.dataset.view)));
+window.addEventListener("hashchange", route);
 
 function render() {
-  const n = attention().length;
-  $$("[data-attn]").forEach(el => { el.textContent = n || ""; el.hidden = !n; });
+  $$("[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view === ui.view ? "page" : "false"));
+  const novos = state.pedidos.filter(o => o.status === "novo").length;
+  const repor = state.produtos.filter(precisaRepor).length;
+  $$('[data-badge="pedidos"]').forEach(b => { b.textContent = novos || ""; });
+  $$('[data-badge="reposicao"]').forEach(b => { b.textContent = repor || ""; });
+
   const v = $("#view");
-  if (current === "hoje") v.innerHTML = viewHoje();
-  else if (current === "produtos") v.innerHTML = viewProdutos();
-  else v.innerHTML = viewMovs();
-  bindView();
-  $$("#view .bar-fill[data-pct]").forEach(el => { el.style.width = el.dataset.pct + "%"; });
+  const html = { "visao-geral": viewGeral, estoque: viewEstoque, pedidos: viewPedidos, reposicao: viewReposicao, canais: viewCanais }[ui.view]();
+  const ativo = document.activeElement;
+  const focoId = ativo && v.contains(ativo) ? ativo.id : null;
+  const focoSel = ativo && v.contains(ativo) && !ativo.id ? seletorEstavel(ativo) : null;
+  v.innerHTML = html;
+  pos();
+  if (focoId && $("#" + CSS.escape(focoId))) $("#" + CSS.escape(focoId)).focus();
+  else if (focoSel) { const el = $(focoSel, v); if (el) el.focus(); }
+  if (ui.drawerSku && $("#drawer").open) renderDrawer();
+}
+function seletorEstavel(el) {
+  for (const a of ["data-filtro", "data-pfiltro", "data-acao"]) if (el.hasAttribute(a)) {
+    const extra = el.dataset.id ? `[data-id="${CSS.escape(el.dataset.id)}"]` : "";
+    return `[${a}="${CSS.escape(el.getAttribute(a))}"]${extra}`;
+  }
+  return null;
 }
 
-/* ---------- Views ---------- */
-function tagHTML({ p, s }) {
-  const dias = daysUntil(p.validade);
-  let figure, sub, urgent = s.rank <= 1;
-  if (s.key === "vencido") { figure = `${nf.format(p.qtd)}<small>${esc(p.unidade)}</small>`; sub = `Venceu em ${parseISODate(p.validade).toLocaleDateString("pt-BR")}. Retirar da gôndola.`; }
-  else if (s.key === "ruptura") { figure = `0<small>${esc(p.unidade)}</small>`; sub = `Mínimo de ${nf.format(p.minimo)} ${p.unidade}`; }
-  else if (s.key === "vencendo") { figure = `${dias}<small>${dias === 1 ? "dia" : "dias"}</small>`; sub = `${fmtQty(p.qtd, p.unidade)} em estoque`; }
-  else { figure = `${nf.format(p.qtd)}<small>${esc(p.unidade)}</small>`; sub = `Mínimo de ${nf.format(p.minimo)} ${p.unidade}`; }
-  const action = s.key === "vencido" || s.key === "vencendo"
-    ? `<button type="button" data-move="${esc(p.id)}" data-tipo="saida" data-motivo="Perda por vencimento">Registrar perda</button>`
-    : `<button type="button" data-move="${esc(p.id)}" data-tipo="entrada">Registrar entrada</button>`;
-  return `<article class="tag${urgent ? " urgent" : ""}">
-    <div class="tag-reason"><i aria-hidden="true"></i>${esc(s.label)}</div>
-    <div class="tag-name">${esc(p.nome)}</div>
-    <div class="tag-figure">${figure}</div>
-    <div class="tag-sub">${esc(sub)}</div>
-    ${action}
-  </article>`;
-}
-
-function moveItem(m) {
-  const p = byId(m.produtoId);
-  if (!p) return "";
-  const cls = m.tipo === "entrada" ? "mv-in" : LOSS.has(m.motivo) ? "mv-loss" : "mv-out";
-  const d = new Date(m.data);
-  const isToday = startOfDay(d).getTime() === today().getTime();
-  const when = isToday ? `hoje, ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }) + `, ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
-  return `<li class="${cls}">
-    <span class="mv-icon" aria-hidden="true">${m.tipo === "entrada" ? "+" : "−"}</span>
-    <div class="mv-main"><div class="mv-name">${esc(p.nome)}</div><div class="mv-meta">${esc(m.motivo)}, ${esc(when)}</div></div>
-    <span class="mv-qty">${m.tipo === "entrada" ? "+" : "−"}${fmtQty(m.qtd, p.unidade)}</span>
-  </li>`;
-}
-
-function viewHoje() {
-  const att = attention();
-  const t0 = today().getTime();
-  const valor = state.produtos.reduce((s, p) => s + p.qtd * (p.custo || 0), 0);
-  const vendasHoje = state.movs.filter(m => m.tipo === "saida" && m.motivo === "Venda" && new Date(m.data).getTime() >= t0)
-    .reduce((s, m) => { const p = byId(m.produtoId); return s + (p ? m.qtd * (p.preco || 0) : 0); }, 0);
-  const perdasSemana = state.movs.filter(m => LOSS.has(m.motivo) && new Date(m.data).getTime() >= t0 - 6 * DAY)
-    .reduce((s, m) => { const p = byId(m.produtoId); return s + (p ? m.qtd * (p.custo || 0) : 0); }, 0);
-
-  const giro = {};
-  state.movs.filter(m => m.tipo === "saida" && m.motivo === "Venda" && new Date(m.data).getTime() >= t0 - 6 * DAY)
-    .forEach(m => { const p = byId(m.produtoId); if (p) giro[p.id] = (giro[p.id] || 0) + m.qtd * (p.preco || 0); });
-  const top = Object.entries(giro).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const max = top.length ? top[0][1] : 1;
-
-  const dataLonga = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+/* ---------- Visão geral ---------- */
+function viewGeral() {
+  const hoje = startOfDay(Date.now());
+  const pedHoje = state.pedidos.filter(o => o.t >= hoje && o.status !== "cancelado");
+  const fat = pedHoje.reduce((s, o) => s + o.total, 0);
+  const margem = pedHoje.reduce((s, o) => s + o.itens.reduce((m, i) => m + i.preco * i.qtd * (1 - CH[o.canal].taxa) - prod(i.sku).custo * i.qtd, 0), 0);
+  const abertos = state.pedidos.filter(o => ABERTOS.has(o.status));
+  const emSep = abertos.filter(o => o.status === "separacao").length;
+  const risco = state.produtos.map(p => ({ p, s: situacao(p) })).filter(x => x.s.rank <= 2).sort((a, b) => a.s.rank - b.s.rank || cobertura(a.p) - cobertura(b.p));
+  const ruptura = risco.filter(x => x.s.key === "ruptura").length;
+  const dataLonga = cap(new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
 
   return `
-    <div class="view-head">
-      <div><h1>Hoje na loja</h1><p>${esc(dataLonga.charAt(0).toUpperCase() + dataLonga.slice(1))}</p></div>
-      <button type="button" class="btn" data-move=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Registrar movimentação</button>
-    </div>
-
-    <section class="gondola" aria-labelledby="g-title">
-      <h2 id="g-title">${att.length ? `${att.length} ${att.length === 1 ? "produto precisa" : "produtos precisam"} de atenção` : "Nada pendente na gôndola"}</h2>
-      ${att.length
-        ? `<div class="gondola-scroll" tabindex="0" aria-label="Produtos que precisam de atenção">${att.map(tagHTML).join("")}</div><div class="rail" aria-hidden="true"></div>`
-        : `<p class="gondola-empty">Todos os produtos estão acima do mínimo e dentro da validade.</p><div class="rail" aria-hidden="true"></div>`}
+  <div class="page-head">
+    <div><h1>Visão geral</h1><p>${esc(dataLonga)}. Um estoque só, publicado em ${plural(CH_IDS.filter(c => state.canais[c].ativo).length, "canal", "canais")}.</p></div>
+  </div>
+  ${dockHTML()}
+  <dl class="kpis">
+    <div class="kpi"><dt>Faturamento hoje</dt><dd>${brl.format(fat)}<span class="kpi-note">${plural(pedHoje.length, "pedido", "pedidos")} em todos os canais</span></dd></div>
+    <div class="kpi"><dt>Margem hoje</dt><dd>${fat ? pct.format(margem / fat) : "—"}<span class="kpi-note">${brl.format(margem)} após custo e taxas</span></dd></div>
+    <div class="kpi"><dt>Pedidos para enviar</dt><dd>${abertos.length}<span class="kpi-note">${plural(emSep, "já em separação", "já em separação")}</span></dd></div>
+    <div class="kpi"><dt>Produtos em risco</dt><dd>${risco.length}<span class="kpi-note">${ruptura ? `${plural(ruptura, "sem estoque", "sem estoque")}` : "Nenhum sem estoque"}</span></dd></div>
+  </dl>
+  <div class="grid-main">
+    <section class="panel" aria-labelledby="graf-t">
+      <div class="panel-head">
+        <div><h2 id="graf-t">Faturamento por canal</h2><p>Últimos 14 dias</p></div>
+        <div class="legend">${CHANNELS.map(c => chChip(c.id)).join("")}</div>
+      </div>
+      <div class="panel-body">${chartHTML()}</div>
     </section>
-
-    <dl class="figures">
-      <div class="figure"><dt>Vendas registradas hoje</dt><dd>${brl.format(vendasHoje)}</dd></div>
-      <div class="figure"><dt>Valor em estoque (custo)</dt><dd>${brl.format(valor)}</dd></div>
-      <div class="figure"><dt>Perdas nos últimos 7 dias</dt><dd>${brl.format(perdasSemana)}</dd></div>
-      <div class="figure"><dt>Produtos cadastrados</dt><dd>${state.produtos.length}</dd></div>
-    </dl>
-
-    <div class="two">
-      <section class="panel" aria-labelledby="top-title">
-        <h2 id="top-title">Mais vendidos nos últimos 7 dias</h2>
-        ${top.length ? `<ul class="bars">${top.map(([id, v]) => { const p = byId(id); return `<li><span class="bar-name">${esc(p.nome)}</span><span class="bar-val">${brl.format(v).replace(/,\d\d$/, "")}</span><span class="bar-track"><span class="bar-fill" data-pct="${(v / max * 100).toFixed(1)}"></span></span></li>`; }).join("")}</ul>` : `<p class="empty">Nenhuma venda registrada na semana.</p>`}
+    <div class="stack">
+      <section class="panel" aria-labelledby="risco-t">
+        <div class="panel-head"><div><h2 id="risco-t">Precisam de atenção</h2><p>Pelo ritmo de vendas de todos os canais</p></div></div>
+        <div class="panel-body">
+          ${risco.length ? `<ul class="list">${risco.slice(0, 5).map(({ p, s }) => `
+            <li><div><button type="button" class="link li-title" data-acao="abrir" data-id="${esc(p.sku)}">${esc(nomeCompleto(p))}</button>
+            <div class="li-meta">${plural(disponivel(p), "unidade disponível", "unidades disponíveis")}${emTransito(p.sku) ? `, ${nf.format(emTransito(p.sku))} a caminho` : ""}</div></div>
+            ${statusChip(s)}</li>`).join("")}</ul>
+            <p class="note"><a href="#reposicao">Ver sugestões de reposição</a></p>` : `<p class="empty">Todos os produtos cobrem o prazo dos fornecedores.</p>`}
+        </div>
       </section>
-      <section class="panel" aria-labelledby="ult-title">
-        <h2 id="ult-title">Últimas movimentações</h2>
-        ${state.movs.length ? `<ul class="moves">${state.movs.slice(0, 6).map(moveItem).join("")}</ul>` : `<p class="empty">Nenhuma movimentação ainda.</p>`}
-        <p class="more-link"><button type="button" class="btn ghost small" data-goto="movimentacoes">Ver todas as movimentações</button></p>
+      <section class="panel" aria-labelledby="ativ-t">
+        <div class="panel-head"><div><h2 id="ativ-t">Sincronizações recentes</h2><p>O que o Cais fez nos canais por você</p></div></div>
+        <div class="panel-body">${feedHTML(6)}</div>
       </section>
-    </div>`;
+    </div>
+  </div>`;
 }
 
-function viewProdutos() {
+function dockHTML() {
+  const d = state.dock;
+  if (!d) return `<section class="dock"><p class="dock-empty">Simule uma venda para ver o estoque sincronizando entre os canais.</p></section>`;
+  const p = prod(d.sku);
+  const o = state.pedidos.find(x => x.id === d.pedidoId);
+  const disp = disponivel(p);
+  const linhas = CHANNELS.map((c, i) => {
+    const pub = publicado(p, c.id);
+    const origem = o && o.canal === c.id;
+    let estado;
+    if (!state.canais[c.id].ativo) estado = "Vendas pausadas neste canal";
+    else if (!p.canais[c.id]) estado = "Anúncio desativado para este produto";
+    else if (pub === 0) estado = disp > 0 ? "Pausado: só resta o estoque de segurança" : "Pausado: sem estoque";
+    else estado = origem ? `Venda recebida às ${hhmmss(d.t)}` : `Atualizado às ${hhmmss(Math.max(d.t + 1200 + i * 350, 0))}`;
+    return `<li class="${pub === 0 ? "paused" : ""}" data-ch="${c.id}">
+      <span class="dock-ch-name"><i class="dot ch-${c.id}" aria-hidden="true"></i>${esc(c.nome)}</span>
+      <span class="dock-ch-qty">${nf.format(pub)}<span class="sr-only"> unidades anunciadas</span></span>
+      <span class="dock-ch-state">${esc(estado)}</span></li>`;
+  }).join("");
+  const wires = CHANNELS.map((c, i) => {
+    const y = (i + 0.5) * 25;
+    const ativo = publicado(p, c.id) > 0;
+    return `<path d="M0 50 C 24 50, 20 ${y}, 44 ${y}" stroke="${ativo ? `var(--c-${c.id})` : "#4A6275"}" vector-effect="non-scaling-stroke"/>`;
+  }).join("");
+  return `
+  <section class="dock" aria-labelledby="dock-t">
+    <div class="dock-event">
+      <h2 id="dock-t" class="dock-kicker">Última venda, sincronizada em todos os canais</h2>
+      <div class="dock-order">
+        ${o ? chChip(o.canal) : ""}
+        <p class="dock-order-title">${o ? `${o.itens[0].qtd}× ` : ""}${esc(nomeCompleto(p))}</p>
+        <p class="dock-order-meta">${o ? `Pedido ${esc(o.numero)}, ${brl.format(o.total)}, ${esc(quando(o.t))}` : esc(quando(d.t))}</p>
+      </div>
+    </div>
+    <div class="dock-core">
+      <div class="dock-core-label">Disponível para venda</div>
+      <div class="dock-num" id="dock-num">${nf.format(disp)}<small>un</small></div>
+      <div class="dock-delta">${d.antes !== d.depois ? `Eram ${nf.format(d.antes)} antes desta venda` : ""}${p.seguranca ? `${d.antes !== d.depois ? ". " : ""}${nf.format(p.seguranca)} de segurança` : ""}</div>
+    </div>
+    <div class="dock-right">
+      <svg class="dock-wires" viewBox="0 0 44 100" preserveAspectRatio="none" aria-hidden="true">${wires}</svg>
+      <ul class="dock-channels" aria-label="Unidades anunciadas por canal">${linhas}</ul>
+    </div>
+  </section>`;
+}
+
+function serie14() {
+  const hoje = startOfDay(Date.now());
+  const dias = [];
+  for (let d = 13; d >= 0; d--) {
+    const t = hoje - d * DAY;
+    const k = isoDay(t);
+    const v = Object.fromEntries(CH_IDS.map(c => [c, 0]));
+    if (state.hist[k]) CH_IDS.forEach(c => { v[c] += state.hist[k][c]; });
+    state.pedidos.forEach(o => { if (o.status !== "cancelado" && isoDay(o.t) === k) v[o.canal] += o.total; });
+    dias.push({ t, k, v, total: CH_IDS.reduce((s, c) => s + v[c], 0) });
+  }
+  return dias;
+}
+
+function niceStep(v) {
+  const raw = Math.max(v, 1) / 4;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+const kfmt = v => v >= 1000 ? `R$ ${nf.format(v / 1000)} mil` : `R$ ${nf.format(v)}`;
+
+function chartHTML() {
+  const dias = serie14();
+  const estreito = window.innerWidth < 560;
+  const W = estreito ? 340 : 640, H = estreito ? 240 : 250, L = estreito ? 52 : 64, R = 4, T = 8, B = 26;
+  const step = niceStep(Math.max(...dias.map(d => d.total)));
+  const max = Math.ceil(Math.max(...dias.map(d => d.total)) / step) * step || step;
+  const iw = W - L - R, ih = H - T - B;
+  const bw = iw / dias.length;
+  const barW = Math.min(30, bw * 0.62);
+  const y = v => T + ih - (v / max) * ih;
+  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const grid = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`).join("");
+  const ylab = ticks.map(v => `<text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${esc(kfmt(v))}</text>`).join("");
+  const cols = dias.map((d, i) => {
+    const x = L + i * bw + (bw - barW) / 2;
+    let base = T + ih;
+    const ativos = CH_IDS.filter(c => d.v[c] > 0);
+    const segs = ativos.map((c, j) => {
+      const h = (d.v[c] / max) * ih;
+      const top = base - h;
+      const isTop = j === ativos.length - 1;
+      const gap = isTop ? 0 : 2;
+      const hh = Math.max(0, h - gap);
+      const yy = top + gap;
+      base = top;
+      if (hh <= 0) return "";
+      if (isTop) {
+        const r = Math.min(4, hh, barW / 2);
+        return `<path class="seg-${c}" d="M${x.toFixed(1)} ${(yy + hh).toFixed(1)}V${(yy + r).toFixed(1)}Q${x.toFixed(1)} ${yy.toFixed(1)} ${(x + r).toFixed(1)} ${yy.toFixed(1)}H${(x + barW - r).toFixed(1)}Q${(x + barW).toFixed(1)} ${yy.toFixed(1)} ${(x + barW).toFixed(1)} ${(yy + r).toFixed(1)}V${(yy + hh).toFixed(1)}Z"/>`;
+      }
+      return `<rect class="seg-${c}" x="${x.toFixed(1)}" y="${yy.toFixed(1)}" width="${barW.toFixed(1)}" height="${hh.toFixed(1)}"/>`;
+    }).join("");
+    const salto = estreito ? 3 : 2;
+    const showLabel = (dias.length - 1 - i) % salto === 0;
+    const lab = showLabel ? `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${i === dias.length - 1 ? "Hoje" : esc(ddmm(d.t))}</text>` : "";
+    return `<g class="col" data-i="${i}">${segs}<rect class="hit" x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ih}" data-i="${i}"/></g><g class="axis">${lab}</g>`;
+  }).join("");
+  const total = dias.reduce((s, d) => s + d.total, 0);
+  const porCanal = CHANNELS.map(c => ({ c, v: dias.reduce((s, d) => s + d.v[c.id], 0) }));
+  const pico = dias.reduce((a, b) => (b.total > a.total ? b : a));
+  const resumo = `Faturamento dos últimos 14 dias: ${brl0.format(total)}. ` + porCanal.map(x => `${x.c.nome} ${pct.format(x.v / total)}`).join(", ") + `. Maior dia: ${ddmm(pico.t)}, ${brl0.format(pico.total)}.`;
+
+  const tabela = `<div class="table-scroll"><table class="table"><caption class="sr-only">Faturamento por canal e por dia</caption>
+    <thead><tr><th>Dia</th>${CHANNELS.map(c => `<th class="num">${esc(c.nome)}</th>`).join("")}<th class="num">Total</th></tr></thead>
+    <tbody>${dias.slice().reverse().map(d => `<tr><td>${d.k === isoDay(Date.now()) ? "Hoje" : esc(ddmm(d.t))}</td>${CH_IDS.map(c => `<td class="num">${brl0.format(d.v[c])}</td>`).join("")}<td class="num"><strong>${brl0.format(d.total)}</strong></td></tr>`).join("")}</tbody></table></div>`;
+
+  return `<div class="chart-wrap">
+    ${ui.tabelaGrafico ? tabela : `<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(resumo)}"><g class="grid">${grid}</g><g class="axis">${ylab}</g>${cols}</svg></div>`}
+    <div class="chart-foot">
+      <span class="chart-total">Total no período: <strong>${brl0.format(total)}</strong>. Maior dia: ${esc(ddmm(pico.t))}.</span>
+      <button type="button" class="btn quiet small" data-acao="tabela-grafico">${ui.tabelaGrafico ? "Ver gráfico" : "Ver tabela"}</button>
+    </div>
+  </div>`;
+}
+
+function feedHTML(n) {
+  const itens = state.atividade.slice(0, n);
+  if (!itens.length) return `<p class="empty">Nenhuma sincronização ainda.</p>`;
+  const novo = Date.now() - 4000;
+  return `<ul class="list feed">${itens.map(a => `<li class="${a.t > novo ? "new" : ""}"><span class="ic ic-${a.tipo}">${ICON[a.tipo] || ICON.dot}</span><span>${esc(a.texto)}</span><span class="when">${esc(quando(a.t))}</span></li>`).join("")}</ul>`;
+}
+
+/* ---------- Estoque ---------- */
+function viewEstoque() {
   const q = ui.busca.trim().toLowerCase();
-  const list = state.produtos
-    .filter(p => ui.cat === "Todas" || p.categoria === ui.cat)
-    .filter(p => !q || p.nome.toLowerCase().includes(q) || (p.ean || "").includes(q))
-    .sort((a, b) => statusOf(a).rank - statusOf(b).rank || a.nome.localeCompare(b.nome));
-  const rows = list.map(p => {
-    const s = statusOf(p);
-    return `<div class="row">
-      <div class="c-name"><div class="p-name">${esc(p.nome)}</div><div class="p-ean">${esc(p.ean || "Sem código")}</div></div>
-      <div class="col-cat">${esc(p.categoria)}</div>
-      <div class="c-qty qty-cell num">${nf.format(p.qtd)}<small>${esc(p.unidade)}</small></div>
-      <div class="c-status"><span class="status ${s.cls}"><i aria-hidden="true"></i>${esc(s.label)}</span></div>
-      <div class="col-price num">${p.preco ? brl.format(p.preco) : "—"}</div>
-      <div class="c-val num">${p.validade ? esc(parseISODate(p.validade).toLocaleDateString("pt-BR")) : "Sem validade"}</div>
-      <div class="c-act"><button type="button" class="icon-btn" data-edit="${esc(p.id)}" aria-label="Editar ${esc(p.nome)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
-    </div>`;
+  const todos = state.produtos.map(p => ({ p, s: situacao(p) }));
+  const cont = { todos: todos.length, risco: todos.filter(x => x.s.rank <= 2 && x.s.rank >= 1).length, ruptura: todos.filter(x => x.s.rank === 0).length, ok: todos.filter(x => x.s.rank === 3).length };
+  const lista = todos
+    .filter(x => ui.filtroEstoque === "todos" || (ui.filtroEstoque === "risco" && x.s.rank >= 1 && x.s.rank <= 2) || (ui.filtroEstoque === "ruptura" && x.s.rank === 0) || (ui.filtroEstoque === "ok" && x.s.rank === 3))
+    .filter(x => !q || nomeCompleto(x.p).toLowerCase().includes(q) || x.p.sku.toLowerCase().includes(q))
+    .sort((a, b) => a.s.rank - b.s.rank || cobertura(a.p) - cobertura(b.p));
+  const valor = state.produtos.reduce((s, p) => s + p.fisico * p.custo, 0);
+  const filtros = [["todos", "Todos"], ["risco", "Em risco"], ["ruptura", "Sem estoque"], ["ok", "Saudáveis"]];
+  const rows = lista.map(({ p, s }) => {
+    const d = cobertura(p);
+    const fill = Math.min(1, d / (p.prazo * 2));
+    const fillCls = s.rank <= 1 ? "bad" : s.rank === 2 ? "warn" : "good";
+    return `<tr class="clickable" data-acao="abrir" data-id="${esc(p.sku)}" tabindex="0">
+      <td class="span"><div class="prod"><span class="thumb" aria-hidden="true">${esc(iniciais(p))}</span><div><span class="prod-name">${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}</span></div></div></td>
+      <td class="num" data-label="Físico">${nf.format(p.fisico)}</td>
+      <td class="num hide-sm" data-label="Reservado">${nf.format(reservado(p.sku))}</td>
+      <td class="num" data-label="Disponível"><span class="qty-strong">${nf.format(disponivel(p))}</span></td>
+      <td data-label="Cobertura"><div class="cover"><div class="cover-bar"><div class="cover-fill ${fillCls}" data-w="${(fill * 100).toFixed(0)}"></div></div><small>${d === Infinity ? "Sem vendas" : `${nf.format(Math.floor(d))} dias, prazo de ${p.prazo}`}</small></div></td>
+      <td data-label="Canais"><span class="chdots" aria-label="Anunciado em ${canaisPublicando(p).length} de 4 canais">${CH_IDS.map(c => `<i class="ch-${c}${publicado(p, c) > 0 ? "" : " off"}" title="${esc(CH[c].nome)}: ${publicado(p, c) > 0 ? `${publicado(p, c)} anunciadas` : "pausado"}"></i>`).join("")}</span></td>
+      <td class="right">${statusChip(s)}</td>
+    </tr>`;
   }).join("");
   return `
-    <div class="view-head">
-      <div><h1>Produtos</h1><p>${state.produtos.length} itens cadastrados. Os que precisam de atenção aparecem primeiro.</p></div>
-      <button type="button" class="btn" data-new-prod><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Novo produto</button>
-    </div>
+  <div class="page-head">
+    <div><h1>Estoque</h1><p>${plural(state.produtos.length, "produto", "produtos")}, ${brl0.format(valor)} em mercadoria a preço de custo. Disponível é o físico menos o que já foi vendido e ainda não saiu.</p></div>
+  </div>
+  <section class="panel">
     <div class="toolbar">
-      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <label class="sr-only" for="busca">Buscar produto</label>
-        <input id="busca" type="search" placeholder="Buscar por nome ou código de barras" value="${esc(ui.busca)}" autocomplete="off"></div>
+        <input id="busca" type="search" placeholder="Buscar por nome ou SKU" value="${esc(ui.busca)}" autocomplete="off"></div>
+      <div class="seg" role="group" aria-label="Filtrar por situação">${filtros.map(([k, l]) => `<button type="button" data-filtro="${k}" aria-pressed="${ui.filtroEstoque === k}">${l} <span class="n">${cont[k]}</span></button>`).join("")}</div>
     </div>
-    <div class="chips" role="group" aria-label="Filtrar por categoria">
-      ${["Todas", ...CATEGORIAS].map(c => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${ui.cat === c}">${esc(c)}</button>`).join("")}
+    ${rows ? `<div class="table-scroll"><table class="table table-cards">
+      <thead><tr><th>Produto</th><th class="num">Físico</th><th class="num hide-sm">Reservado</th><th class="num">Disponível</th><th>Cobertura</th><th>Canais</th><th>Situação</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : `<p class="empty">Nenhum produto encontrado. Confira a busca ou o filtro.</p>`}
+  </section>`;
+}
+const iniciais = p => p.nome.split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+
+/* ---------- Drawer do produto ---------- */
+function abrirProduto(sku) {
+  if (!prod(sku)) return;
+  ui.drawerSku = sku;
+  renderDrawer();
+  const d = $("#drawer");
+  if (!d.open) d.showModal();
+  $("#drawer [data-acao='fechar']").focus();
+}
+function renderDrawer() {
+  const p = prod(ui.drawerSku);
+  if (!p) return;
+  const s = situacao(p);
+  const d = cobertura(p);
+  const maxGiro = Math.max(...CH_IDS.map(c => p.giro[c]));
+  $("#drawer-body").innerHTML = `
+    <div class="drawer-head">
+      <div><h2 id="drawer-title">${esc(nomeCompleto(p))}</h2><p>${esc(p.sku)}. Fornecedor: ${esc(p.fornecedor)}, entrega em ${p.prazo} dias.</p></div>
+      <button type="button" class="icon-btn" data-acao="fechar" aria-label="Fechar">${ICON.close}</button>
     </div>
-    <div class="table" role="table" aria-label="Lista de produtos">
-      <div class="row head" role="row"><div>Produto</div><div class="col-cat">Categoria</div><div>Estoque</div><div>Situação</div><div class="col-price">Preço</div><div>Validade</div><div><span class="sr-only">Ações</span></div></div>
-      <div id="rows">${rows || `<p class="empty">Nenhum produto encontrado. Confira a busca ou cadastre um novo produto.</p>`}</div>
-    </div>`;
+    <p>${statusChip(s)}</p>
+    <dl class="facts">
+      <div><dt>Físico</dt><dd>${nf.format(p.fisico)}</dd></div>
+      <div><dt>Reservado</dt><dd>${nf.format(reservado(p.sku))}</dd></div>
+      <div><dt>Disponível</dt><dd>${nf.format(disponivel(p))}</dd></div>
+      <div><dt>Cobertura</dt><dd>${d === Infinity ? "—" : `${nf.format(Math.floor(d))} d`}</dd></div>
+    </dl>
+    <h3>Anúncios por canal</h3>
+    <div class="table-scroll"><table class="table">
+      <thead><tr><th>Canal</th><th class="num">Anunciado</th><th class="num">Preço</th><th class="num">Lucro/un.</th><th><span class="sr-only">Ativo</span></th></tr></thead>
+      <tbody>${CHANNELS.map(c => {
+        const preco = precoCanal(p, c.id);
+        const lucro = preco * (1 - c.taxa) - p.custo;
+        const canalOff = !state.canais[c.id].ativo;
+        return `<tr><td>${chChip(c.id)}</td><td class="num">${canalOff ? "Canal pausado" : nf.format(publicado(p, c.id))}</td><td class="num">${brl.format(preco)}</td>
+          <td class="num">${brl.format(lucro)}<br><small class="muted">taxa ${pct.format(c.taxa)}</small></td>
+          <td><label class="switch"><input type="checkbox" data-acao="anuncio" data-id="${c.id}" ${p.canais[c.id] ? "checked" : ""}><span class="track"></span><span class="sr-only">Anunciar no ${esc(c.nome)}</span></label></td></tr>`;
+      }).join("")}</tbody></table></div>
+    <h3>Estoque de segurança</h3>
+    <div class="inline-field">
+      <label class="sr-only" for="seg-qtd">Estoque de segurança</label>
+      <input id="seg-qtd" class="qty-input" type="number" min="0" step="1" inputmode="numeric" value="${p.seguranca}">
+      <button type="button" class="btn quiet small" data-acao="salvar-seg">Salvar</button>
+    </div>
+    <p class="note">Unidades que ficam fora dos anúncios. Protegem contra venda dupla enquanto os canais sincronizam.</p>
+    <h3>Vendas por dia, média de 14 dias</h3>
+    <ul class="list">${CHANNELS.map(c => `<li><div>${chChip(c.id)}<div class="cover-bar"><div class="cover-fill" data-w="${(p.giro[c.id] / maxGiro * 100).toFixed(0)}" data-c="${c.id}"></div></div></div><span>${nf.format(p.giro[c.id])} un.</span></li>`).join("")}</ul>
+    <h3>Ações</h3>
+    <div class="btn-row"><button type="button" class="btn primary" data-acao="entrada">Registrar entrada</button></div>`;
+  pos($("#drawer-body"));
 }
 
-function viewMovs() {
-  const f = ui.movFiltro;
-  const list = state.movs.filter(m => f === "todas" || (f === "entrada" && m.tipo === "entrada") || (f === "saida" && m.tipo === "saida" && !LOSS.has(m.motivo)) || (f === "perda" && LOSS.has(m.motivo)));
-  const groups = {};
-  list.slice(0, 200).forEach(m => { const k = isoDate(m.data); (groups[k] = groups[k] || []).push(m); });
-  const body = Object.entries(groups).map(([k, ms]) => {
-    const d = parseISODate(k);
-    const label = d.getTime() === today().getTime() ? "Hoje" : d.getTime() === today().getTime() - DAY ? "Ontem" : d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-    return `<section class="panel day-panel"><h2>${esc(label.charAt(0).toUpperCase() + label.slice(1))}</h2><ul class="moves">${ms.map(moveItem).join("")}</ul></section>`;
+/* ---------- Pedidos ---------- */
+function viewPedidos() {
+  const grupos = { novo: "Para separar", separacao: "Em separação", enviado: "Enviados", todos: "Todos" };
+  const cont = k => k === "todos" ? state.pedidos.length : state.pedidos.filter(o => o.status === k).length;
+  const lista = state.pedidos.filter(o => ui.filtroPedidos === "todos" || o.status === ui.filtroPedidos).slice(0, 150);
+  const stCls = { novo: "st-neutral", separacao: "st-warn", enviado: "st-good", cancelado: "st-bad" };
+  const stLbl = { novo: "Para separar", separacao: "Em separação", enviado: "Enviado", cancelado: "Cancelado" };
+  const stIco = { novo: ICON.dot, separacao: ICON.warn, enviado: ICON.good, cancelado: ICON.bad };
+  const rows = lista.map(o => {
+    const i = o.itens[0], p = prod(i.sku);
+    let acoes = "";
+    if (o.status === "novo") acoes = `<button type="button" class="btn quiet small" data-acao="separar" data-id="${o.id}">Separar</button>`;
+    if (o.status === "separacao") acoes = `<button type="button" class="btn primary small" data-acao="enviar" data-id="${o.id}">Marcar como enviado</button>`;
+    if (ABERTOS.has(o.status)) acoes += ` <button type="button" class="btn quiet small" data-acao="cancelar" data-id="${o.id}">Cancelar</button>`;
+    return `<tr>
+      <td class="span"><div>${chChip(o.canal)}</div><span class="prod-sku">${esc(o.numero)}</span></td>
+      <td class="span"><span class="prod-name">${i.qtd}× ${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}</span></td>
+      <td class="num" data-label="Total">${brl.format(o.total)}</td>
+      <td data-label="Recebido">${esc(quando(o.t))}</td>
+      <td class="right"><span class="status ${stCls[o.status]}">${stIco[o.status]}${stLbl[o.status]}</span></td>
+      <td class="span right">${acoes}</td>
+    </tr>`;
   }).join("");
-  const opts = [["todas", "Todas"], ["entrada", "Entradas"], ["saida", "Vendas e saídas"], ["perda", "Perdas e avarias"]];
+  const novos = cont("novo");
   return `
-    <div class="view-head">
-      <div><h1>Movimentações</h1><p>Tudo que entrou e saiu do estoque, do mais recente para o mais antigo.</p></div>
-      <button type="button" class="btn" data-move=""><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Registrar movimentação</button>
-    </div>
-    <div class="chips" role="group" aria-label="Filtrar movimentações">
-      ${opts.map(([k, l]) => `<button type="button" class="chip" data-movf="${k}" aria-pressed="${f === k}">${l}</button>`).join("")}
-    </div>
-    ${body || `<p class="empty">Nenhuma movimentação neste filtro.</p>`}`;
+  <div class="page-head">
+    <div><h1>Pedidos</h1><p>Pedidos de todos os canais numa fila só. Ao marcar como enviado, o Cais dá baixa no estoque físico.</p></div>
+    ${novos ? `<button type="button" class="btn primary" data-acao="separar-todos">Separar todos (${novos})</button>` : ""}
+  </div>
+  <section class="panel">
+    <div class="toolbar"><div class="seg" role="group" aria-label="Filtrar pedidos">${Object.entries(grupos).map(([k, l]) => `<button type="button" data-pfiltro="${k}" aria-pressed="${ui.filtroPedidos === k}">${l} <span class="n">${cont(k)}</span></button>`).join("")}</div></div>
+    ${rows ? `<div class="table-scroll"><table class="table table-cards">
+      <thead><tr><th>Pedido</th><th>Itens</th><th class="num">Total</th><th>Recebido</th><th>Situação</th><th><span class="sr-only">Ações</span></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : `<p class="empty">${ui.filtroPedidos === "novo" ? "Nenhum pedido esperando separação. Use Simular venda para gerar um." : "Nenhum pedido neste filtro."}</p>`}
+  </section>`;
 }
 
-function bindView() {
-  $$("#view [data-move]").forEach(b => b.addEventListener("click", () => openMove(b.dataset.move, b.dataset.tipo, b.dataset.motivo)));
-  $$("#view [data-goto]").forEach(b => b.addEventListener("click", () => go(b.dataset.goto)));
-  $$("#view [data-edit]").forEach(b => b.addEventListener("click", () => openProd(b.dataset.edit)));
-  const np = $("#view [data-new-prod]"); if (np) np.addEventListener("click", () => openProd());
-  $$("#view [data-cat]").forEach(b => b.addEventListener("click", () => { ui.cat = b.dataset.cat; render(); $$("#view [data-cat]").find(b => b.dataset.cat === ui.cat)?.focus(); }));
-  $$("#view [data-movf]").forEach(b => b.addEventListener("click", () => { ui.movFiltro = b.dataset.movf; render(); $$("#view [data-movf]").find(b => b.dataset.movf === ui.movFiltro)?.focus(); }));
-  const busca = $("#busca");
-  if (busca) busca.addEventListener("input", () => {
-    ui.busca = busca.value;
-    const pos = busca.selectionStart;
-    render();
-    const nb = $("#busca"); nb.focus(); try { nb.setSelectionRange(pos, pos); } catch (e) {}
+/* ---------- Reposição ---------- */
+function viewReposicao() {
+  const sugeridos = state.produtos.filter(precisaRepor).sort((a, b) => cobertura(a) - cobertura(b));
+  sugeridos.forEach(p => { if (ui.qtdCompra[p.sku] === undefined) ui.qtdCompra[p.sku] = sugestaoCompra(p); });
+  for (const sku of [...ui.selecao]) if (!sugeridos.some(p => p.sku === sku)) ui.selecao.delete(sku);
+  const sel = sugeridos.filter(p => ui.selecao.has(p.sku) && ui.qtdCompra[p.sku] > 0);
+  const totalSel = sel.reduce((s, p) => s + ui.qtdCompra[p.sku] * p.custo, 0);
+  const rows = sugeridos.map(p => {
+    const s = situacao(p);
+    return `<tr>
+      <td><input type="checkbox" class="check" id="sel-${esc(p.sku)}" data-acao="selecionar" data-id="${esc(p.sku)}" ${ui.selecao.has(p.sku) ? "checked" : ""} aria-label="Incluir ${esc(nomeCompleto(p))} no pedido"></td>
+      <td class="span"><button type="button" class="link prod-name" data-acao="abrir" data-id="${esc(p.sku)}">${esc(nomeCompleto(p))}</button><span class="prod-sku">${esc(p.fornecedor)}, entrega em ${p.prazo} dias</span></td>
+      <td class="num" data-label="Disponível">${nf.format(disponivel(p))}</td>
+      <td class="num" data-label="A caminho">${nf.format(emTransito(p.sku))}</td>
+      <td data-label="Situação">${statusChip(s)}</td>
+      <td class="num" data-label="Comprar"><label class="sr-only" for="qtd-${esc(p.sku)}">Quantidade a comprar</label><input class="qty-input" id="qtd-${esc(p.sku)}" type="number" min="0" step="1" inputmode="numeric" data-acao="qtd" data-id="${esc(p.sku)}" value="${ui.qtdCompra[p.sku]}"></td>
+      <td class="num" data-label="Custo">${brl0.format(ui.qtdCompra[p.sku] * p.custo)}</td>
+    </tr>`;
+  }).join("");
+  const compras = state.compras.slice(0, 12).map(c => {
+    const itens = c.itens.reduce((s, i) => s + i.qtd, 0);
+    const total = c.itens.reduce((s, i) => s + i.qtd * i.custo, 0);
+    const atraso = c.status === "aberto" && c.previsao < startOfDay(Date.now());
+    return `<tr>
+      <td class="span"><span class="prod-name">${esc(c.numero)}</span><span class="prod-sku">${esc(c.fornecedor)}</span></td>
+      <td class="num" data-label="Itens">${plural(itens, "unidade", "unidades")}</td>
+      <td class="num" data-label="Total">${brl0.format(total)}</td>
+      <td data-label="${c.status === "aberto" ? "Previsão" : "Recebido"}">${c.status === "aberto" ? `${esc(ddmm(c.previsao))}${atraso ? " (atrasado)" : ""}` : esc(ddmm(c.recebido || c.previsao))}</td>
+      <td class="right">${c.status === "aberto" ? `<span class="status st-warn">${ICON.envio}A caminho</span>` : `<span class="status st-good">${ICON.good}Recebido</span>`}</td>
+      <td class="span right">${c.status === "aberto" ? `<button type="button" class="btn quiet small" data-acao="receber" data-id="${c.id}">Receber mercadoria</button>` : ""}</td>
+    </tr>`;
+  }).join("");
+  return `
+  <div class="page-head">
+    <div><h1>Reposição</h1><p>Sugestões pelo ritmo de venda somado dos canais e pelo prazo de cada fornecedor. A quantidade cobre 30 dias depois da chegada, descontando o que já está a caminho.</p></div>
+  </div>
+  <section class="panel" aria-labelledby="sug-t">
+    <div class="panel-head"><div><h2 id="sug-t">Comprar agora</h2><p>${sugeridos.length ? plural(sugeridos.length, "produto acaba", "produtos acabam") + " antes ou logo depois da próxima entrega" : ""}</p></div></div>
+    ${rows ? `<div class="table-scroll"><table class="table table-cards">
+      <thead><tr><th><span class="sr-only">Selecionar</span></th><th>Produto</th><th class="num">Disponível</th><th class="num">A caminho</th><th>Situação</th><th class="num">Comprar</th><th class="num">Custo</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+      <div class="po-actions"><span class="po-sum">${sel.length ? `${plural(sel.length, "produto selecionado", "produtos selecionados")}: <strong>${brl0.format(totalSel)}</strong>` : "Selecione os produtos para gerar o pedido de compra."}</span>
+      <button type="button" class="btn primary" data-acao="gerar-pc" ${sel.length ? "" : "disabled"}>Gerar pedido de compra</button></div>`
+      : `<p class="empty">Nada para repor agora. O estoque atual e o que está a caminho cobrem o prazo dos fornecedores.</p>`}
+  </section>
+  <section class="panel spaced" aria-labelledby="pc-t">
+    <div class="panel-head"><div><h2 id="pc-t">Pedidos de compra</h2><p>Ao receber a mercadoria, o estoque e os anúncios são atualizados na hora.</p></div></div>
+    ${compras ? `<div class="table-scroll"><table class="table table-cards"><thead><tr><th>Pedido</th><th class="num">Itens</th><th class="num">Total</th><th>Data</th><th>Situação</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${compras}</tbody></table></div>` : `<p class="empty">Nenhum pedido de compra.</p>`}
+  </section>`;
+}
+
+/* ---------- Canais ---------- */
+function viewCanais() {
+  const dias = serie14();
+  const cards = CHANNELS.map(c => {
+    const st = state.canais[c.id];
+    const ativos = state.produtos.filter(p => publicado(p, c.id) > 0).length;
+    const pausados = state.produtos.length - ativos;
+    const fat = dias.reduce((s, d) => s + d.v[c.id], 0);
+    return `<section class="panel ch-card" aria-labelledby="ch-${c.id}">
+      <div class="ch-card-head">
+        <span class="channel ch-${c.id}" id="ch-${c.id}"><i aria-hidden="true"></i>${esc(c.nome)}</span>
+        ${st.ativo ? `<span class="status st-good">${ICON.good}Conectado</span>` : `<span class="status st-bad">${ICON.pausa}Vendas pausadas</span>`}
+      </div>
+      <dl class="ch-stats">
+        <div><dt>Anúncios ativos</dt><dd>${ativos}</dd></div>
+        <div><dt>Pausados</dt><dd>${pausados}</dd></div>
+        <div><dt>Vendas em 14 dias</dt><dd>${brl0.format(fat)}</dd></div>
+      </dl>
+      <div class="ch-card-foot">
+        <span>Taxa média de ${pct.format(c.taxa)}. Última sincronização às ${esc(hhmmss(st.sync))}.</span>
+        <span class="btn-row">
+          <button type="button" class="btn quiet small" data-acao="sync" data-id="${c.id}" ${st.ativo ? "" : "disabled"}>Sincronizar agora</button>
+          <label class="switch"><input type="checkbox" data-acao="canal" data-id="${c.id}" ${st.ativo ? "checked" : ""}><span class="track"></span>Vender neste canal</label>
+        </span>
+      </div>
+    </section>`;
+  }).join("");
+  return `
+  <div class="page-head">
+    <div><h1>Canais</h1><p>Cada venda em um canal atualiza os outros em segundos. Pausar um canal tira todos os anúncios dele do ar sem mexer no estoque.</p></div>
+  </div>
+  <div class="ch-grid">${cards}</div>
+  <section class="panel soon" aria-label="Próximas integrações">
+    <div><h2>Próximas integrações</h2><p class="muted">Conectar outro canal leva poucos minutos e não muda o estoque.</p></div>
+    <ul><li>Magalu</li><li>TikTok Shop</li><li>Americanas</li><li>Casas Bahia</li><li>Bling (ERP)</li></ul>
+  </section>`;
+}
+
+/* ---------- pós-render: larguras, animação, gráfico ---------- */
+function pos(root = $("#view")) {
+  $$("[data-w]", root).forEach(el => { el.style.width = el.dataset.w + "%"; if (el.dataset.c) el.style.background = `var(--c-${el.dataset.c})`; });
+  if (ui.animar && ui.view === "visao-geral") {
+    ui.animar = false;
+    const lis = $$(".dock-channels li", root);
+    const origem = state.pedidos.find(o => state.dock && o.id === state.dock.pedidoId);
+    const ordem = lis.slice().sort((a, b) => (b.dataset.ch === (origem && origem.canal)) - (a.dataset.ch === (origem && origem.canal)));
+    const passo = reduceMotion() ? 0 : 260;
+    ordem.forEach((li, i) => setTimeout(() => { li.classList.add("flash"); setTimeout(() => li.classList.remove("flash"), 900); }, i * passo));
+  } else ui.animar = false;
+  bindChart();
+}
+
+const tip = $("#tooltip");
+function bindChart() {
+  const chart = $("#chart");
+  if (!chart) return;
+  const dias = serie14();
+  const show = (i, x, y) => {
+    const d = dias[i];
+    tip.innerHTML = `<strong>${i === dias.length - 1 ? "Hoje" : esc(cap(new Date(d.t).toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })))}</strong>` +
+      CHANNELS.slice().reverse().map(c => `<div class="tt-row">${chChip(c.id)}<span>${brl0.format(d.v[c.id])}</span></div>`).join("") +
+      `<div class="tt-row tt-total"><span>Total</span><span>${brl0.format(d.total)}</span></div>`;
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    let left = x + 14, top = y - r.height / 2;
+    if (left + r.width > window.innerWidth - 8) left = x - r.width - 14;
+    top = Math.max(8, Math.min(top, window.innerHeight - r.height - 8));
+    tip.style.left = left + "px"; tip.style.top = top + "px";
+    $$(".col", chart).forEach(g => g.classList.toggle("dim", g.dataset.i !== String(i)));
+  };
+  const hide = () => { tip.hidden = true; $$(".col", chart).forEach(g => g.classList.remove("dim")); };
+  $$(".hit", chart).forEach(h => {
+    h.addEventListener("pointermove", e => show(+h.dataset.i, e.clientX, e.clientY));
+    h.addEventListener("pointerdown", e => show(+h.dataset.i, e.clientX, e.clientY));
   });
+  chart.addEventListener("pointerleave", hide);
 }
+window.addEventListener("scroll", () => { tip.hidden = true; }, { passive: true });
+let largura = window.innerWidth < 560, resizeT;
+window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => { const n = window.innerWidth < 560; if (n !== largura) { largura = n; render(); } }, 150); });
 
-/* ---------- Toast ---------- */
+/* =========================================================
+   Eventos (delegação)
+   ========================================================= */
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-acao], [data-filtro], [data-pfiltro], [data-close], [data-reset]");
+  if (!el) return;
+  if (el.hasAttribute("data-filtro")) { ui.filtroEstoque = el.dataset.filtro; render(); return; }
+  if (el.hasAttribute("data-pfiltro")) { ui.filtroPedidos = el.dataset.pfiltro; render(); return; }
+  if (el.hasAttribute("data-close")) { el.closest("dialog").close(); return; }
+  if (el.hasAttribute("data-reset")) { $("#dlg-reset").showModal(); return; }
+  const id = el.dataset.id;
+  switch (el.dataset.acao) {
+    case "abrir": abrirProduto(id); break;
+    case "fechar": $("#drawer").close(); break;
+    case "tabela-grafico": ui.tabelaGrafico = !ui.tabelaGrafico; render(); break;
+    case "separar": mudarPedido(id, "separar"); break;
+    case "enviar": mudarPedido(id, "enviar"); break;
+    case "cancelar": mudarPedido(id, "cancelar"); break;
+    case "separar-todos": separarTodos(); break;
+    case "receber": receberCompra(id); break;
+    case "sync": sincronizarCanal(id); break;
+    case "salvar-seg": {
+      const p = prod(ui.drawerSku), v = parseInt($("#seg-qtd").value, 10);
+      if (!(v >= 0 && v <= 100000)) { toast("Informe um número inteiro de 0 em diante."); return; }
+      p.seguranca = v; save(); render(); toast(`Estoque de segurança de ${p.nome} ajustado para ${v} un.`);
+      break;
+    }
+    case "entrada": {
+      const p = prod(ui.drawerSku);
+      $("#entrada-produto").textContent = nomeCompleto(p);
+      $("#entrada-qtd").value = ""; $("#entrada-erro").textContent = "";
+      $("#dlg-entrada").showModal(); $("#entrada-qtd").focus();
+      break;
+    }
+    case "gerar-pc": {
+      const itens = state.produtos.filter(p => ui.selecao.has(p.sku) && ui.qtdCompra[p.sku] > 0).map(p => ({ p, qtd: ui.qtdCompra[p.sku] }));
+      if (!itens.length) return;
+      const criados = gerarCompras(itens);
+      ui.selecao.clear(); itens.forEach(({ p }) => { delete ui.qtdCompra[p.sku]; });
+      save(); render();
+      toast(criados.length === 1 ? `Pedido de compra ${criados[0].numero} enviado para ${criados[0].fornecedor}` : `${criados.length} pedidos de compra gerados, um por fornecedor`);
+      break;
+    }
+  }
+});
+
+document.addEventListener("change", e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.acao) return;
+  const id = el.dataset.id;
+  if (el.dataset.acao === "selecionar") { el.checked ? ui.selecao.add(id) : ui.selecao.delete(id); render(); }
+  else if (el.dataset.acao === "qtd") { const v = parseInt(el.value, 10); ui.qtdCompra[id] = v >= 0 && v <= 100000 ? v : 0; render(); }
+  else if (el.dataset.acao === "canal") alternarCanal(id, el.checked);
+  else if (el.dataset.acao === "anuncio") {
+    const p = prod(ui.drawerSku);
+    p.canais[id] = el.checked;
+    log(el.checked ? "sync" : "pausa", `${nomeCompleto(p)} ${el.checked ? "voltou a ser anunciado" : "deixou de ser anunciado"} no ${CH[id].nome}.`);
+    save(); render(); toast(`${p.nome}: anúncio no ${CH[id].nome} ${el.checked ? "ativado" : "desativado"}`);
+  }
+});
+
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.clickable")) { e.preventDefault(); abrirProduto(e.target.dataset.id); }
+});
+
+document.addEventListener("input", e => {
+  if (e.target.id !== "busca") return;
+  ui.busca = e.target.value;
+  const pos = e.target.selectionStart;
+  render();
+  const b = $("#busca"); b.focus(); try { b.setSelectionRange(pos, pos); } catch (err) { /* type=search */ }
+});
+
+$("#sim-btn").addEventListener("click", simularVenda);
+
+let liveTimer = null;
+$("#live-btn").addEventListener("click", () => {
+  const on = $("#live-btn").getAttribute("aria-pressed") !== "true";
+  $("#live-btn").setAttribute("aria-pressed", String(on));
+  clearInterval(liveTimer);
+  if (on) { simularVenda(); liveTimer = setInterval(() => { if (!document.hidden) simularVenda(); }, 7000); toast("Vendas ao vivo ligadas: uma venda simulada a cada 7 segundos"); }
+  else toast("Vendas ao vivo desligadas");
+});
+
+$("#dlg-entrada form").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = parseInt($("#entrada-qtd").value, 10);
+  if (!(v > 0 && v <= 100000)) { $("#entrada-erro").textContent = "Informe uma quantidade inteira maior que zero."; $("#entrada-qtd").focus(); return; }
+  const p = prod(ui.drawerSku);
+  entradaEstoque(p.sku, v, "Entrada manual");
+  $("#dlg-entrada").close();
+  save(); render();
+  toast(`Entrada registrada: +${v} un. de ${p.nome}. Anúncios atualizados.`);
+});
+
+const dr = $("#dlg-reset");
+dr.addEventListener("close", () => {
+  if (dr.returnValue === "ok") {
+    state = seed(); ui.selecao.clear(); ui.qtdCompra = {}; ui.busca = "";
+    if ($("#drawer").open) $("#drawer").close();
+    save(); render(); toast("Dados de exemplo restaurados");
+  }
+  dr.returnValue = "";
+});
+
+$("#drawer").addEventListener("click", e => { if (e.target === $("#drawer")) $("#drawer").close(); });
+$("#drawer").addEventListener("close", () => { ui.drawerSku = null; });
+
 let toastT;
 function toast(msg) {
   const t = $("#toast");
   t.textContent = msg; t.classList.add("show");
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600);
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 3200);
 }
 
-/* ---------- Dialog: movimentação ---------- */
-const dm = $("#dlg-move"), fm = $("form", dm);
-function fillMotivos(tipo, motivo) {
-  const sel = $("#mv-motivo");
-  sel.innerHTML = MOTIVOS[tipo].map(m => `<option${m === motivo ? " selected" : ""}>${esc(m)}</option>`).join("");
-  $("#mv-validade-wrap").hidden = tipo !== "entrada";
-  $("#mv-submit").textContent = tipo === "entrada" ? "Registrar entrada" : "Registrar saída";
-}
-function updateStock() {
-  const p = byId($("#mv-produto").value);
-  $("#mv-stock").textContent = p ? `Em estoque agora: ${fmtQty(p.qtd, p.unidade)}` : "";
-}
-function openMove(prodId, tipo = "entrada", motivo) {
-  fm.reset();
-  $("#mv-error").textContent = "";
-  const sorted = [...state.produtos].sort((a, b) => a.nome.localeCompare(b.nome));
-  $("#mv-produto").innerHTML = `<option value="">Escolha um produto</option>` + sorted.map(p => `<option value="${esc(p.id)}"${p.id === prodId ? " selected" : ""}>${esc(p.nome)}</option>`).join("");
-  $(`#tipo-${tipo}`).checked = true;
-  fillMotivos(tipo, motivo);
-  updateStock();
-  dm.showModal();
-  (prodId ? $("#mv-qtd") : $("#mv-produto")).focus();
-}
-$$('input[name="tipo"]', dm).forEach(r => r.addEventListener("change", () => fillMotivos(r.value)));
-$("#mv-produto").addEventListener("change", updateStock);
-fm.addEventListener("submit", e => {
-  e.preventDefault();
-  const tipo = $('input[name="tipo"]:checked', dm).value;
-  const p = byId($("#mv-produto").value);
-  const qtd = parseFloat($("#mv-qtd").value);
-  const err = $("#mv-error");
-  if (!p) { err.textContent = "Escolha o produto da movimentação."; $("#mv-produto").focus(); return; }
-  if (!(qtd > 0)) { err.textContent = "Informe uma quantidade maior que zero."; $("#mv-qtd").focus(); return; }
-  if (tipo === "saida" && qtd > p.qtd) { err.textContent = `A saída é maior que o estoque atual (${fmtQty(p.qtd, p.unidade)}). Ajuste a quantidade.`; $("#mv-qtd").focus(); return; }
-  const motivo = $("#mv-motivo").value;
-  p.qtd = Math.round((p.qtd + (tipo === "entrada" ? qtd : -qtd)) * 1000) / 1000;
-  const val = $("#mv-validade").value;
-  if (tipo === "entrada" && val) p.validade = val;
-  state.movs.unshift({ id: uid(), produtoId: p.id, tipo, qtd, motivo, data: new Date().toISOString() });
-  save(); dm.close(); render();
-  toast(`${tipo === "entrada" ? "Entrada registrada" : "Saída registrada"}: ${fmtQty(qtd, p.unidade)} de ${p.nome}`);
-});
+// Atualiza horários relativos a cada minuto
+setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]") && document.activeElement?.tagName !== "INPUT") render(); }, 60000);
 
-/* ---------- Dialog: produto ---------- */
-const dp = $("#dlg-prod"), fp = $("form", dp);
-$("#pd-cat").innerHTML = CATEGORIAS.map(c => `<option>${esc(c)}</option>`).join("");
-let editing = null;
-function openProd(id) {
-  fp.reset(); $("#pd-error").textContent = "";
-  editing = id ? byId(id) : null;
-  $("#dlg-prod-title").textContent = editing ? "Editar produto" : "Novo produto";
-  $("#pd-submit").textContent = editing ? "Salvar alterações" : "Salvar produto";
-  if (editing) {
-    const p = editing;
-    $("#pd-nome").value = p.nome; $("#pd-ean").value = p.ean || ""; $("#pd-cat").value = p.categoria;
-    $("#pd-un").value = p.unidade; $("#pd-validade").value = p.validade || ""; $("#pd-qtd").value = p.qtd;
-    $("#pd-min").value = p.minimo; $("#pd-custo").value = p.custo ?? ""; $("#pd-preco").value = p.preco ?? "";
-  } else if (ui.cat !== "Todas") { $("#pd-cat").value = ui.cat; }
-  dp.showModal(); $("#pd-nome").focus();
-}
-fp.addEventListener("submit", e => {
-  e.preventDefault();
-  const err = $("#pd-error");
-  const nome = $("#pd-nome").value.trim();
-  const qtd = parseFloat($("#pd-qtd").value), minimo = parseFloat($("#pd-min").value);
-  if (!nome) { err.textContent = "Dê um nome ao produto."; $("#pd-nome").focus(); return; }
-  if (!(qtd >= 0)) { err.textContent = "Informe o estoque atual (pode ser zero)."; $("#pd-qtd").focus(); return; }
-  if (!(minimo >= 0)) { err.textContent = "Informe o estoque mínimo para receber alertas de reposição."; $("#pd-min").focus(); return; }
-  const data = {
-    nome: nome.slice(0, 120), ean: $("#pd-ean").value.replace(/\D/g, "").slice(0, 20), categoria: $("#pd-cat").value, unidade: $("#pd-un").value,
-    validade: $("#pd-validade").value || null, qtd, minimo,
-    custo: Math.max(0, parseFloat($("#pd-custo").value) || 0), preco: Math.max(0, parseFloat($("#pd-preco").value) || 0)
-  };
-  if (editing) Object.assign(editing, data); else state.produtos.push({ id: uid(), ...data });
-  save(); dp.close(); render();
-  toast(editing ? "Alterações salvas" : `Produto salvo: ${nome}`);
-});
-
-/* ---------- Restaurar ---------- */
-const dr = $("#dlg-reset");
-$$("[data-reset]").forEach(b => b.addEventListener("click", () => dr.showModal()));
-dr.addEventListener("close", () => {
-  if (dr.returnValue === "ok") { state = seed(); save(); ui.busca = ""; ui.cat = "Todas"; ui.movFiltro = "todas"; render(); toast("Dados de exemplo restaurados"); }
-  dr.returnValue = "";
-});
-
-$$("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
-
-/* ---------- Início ---------- */
-const fromHash = location.hash.slice(1);
-go(["hoje", "produtos", "movimentacoes"].includes(fromHash) ? fromHash : "hoje", false);
+route();
 })();

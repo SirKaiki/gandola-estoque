@@ -3,115 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gôndola — controle de estoque</title>
-<meta name="description" content="Demo de controle de estoque para supermercados: o que repor, o que está vencendo e tudo que entrou e saiu.">
-<meta name="theme-color" content="#1E4FA3">
+<title>Cais — estoque único para quem vende em marketplaces</title>
+<meta name="description" content="Protótipo de um hub de estoque multicanal: um estoque só, sincronizado com Mercado Livre, Shopee, Amazon e site próprio.">
+<meta name="theme-color" content="#102A3C">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
 <meta name="referrer" content="no-referrer">
-<link rel="preload" href="fonts/barlow-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/schibsted-grotesk-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/schibsted-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="styles.css">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
 <body>
-<div class="app">
-  <aside class="side">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Gôndola</span></div>
-    <div class="store"><strong>Mercado Bom Preço</strong>Loja Centro</div>
-    <nav class="nav" aria-label="Seções">
-      <button data-view="hoje"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Hoje<span class="count" data-attn></span></button>
-      <button data-view="produtos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/><path d="M6 4v3M12 4v3M18 4v3"/></svg>Produtos</button>
-      <button data-view="movimentacoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>Movimentações</button>
-    </nav>
-  </aside>
+<a class="skip" href="#view">Pular para o conteúdo</a>
 
-  <main id="main" tabindex="-1">
-    <p class="demo-note">Demonstração com dados fictícios. O que você alterar fica salvo só neste navegador. <button type="button" class="link-btn" data-reset>Restaurar dados de exemplo</button></p>
-    <section id="view"></section>
-  </main>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#visao-geral" aria-label="Cais, visão geral">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7c8 0 10 9 12 9M4 13c6 0 8 3 12 3M4 19c6 0 8-3 12-3M4 25c8 0 10-9 12-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="16" y="11" width="12" height="10" rx="2.5" fill="currentColor"/></svg>
+      <span>Cais</span>
+    </a>
+    <nav class="tabs" aria-label="Seções">
+      <a href="#visao-geral" data-view="visao-geral">Visão geral</a>
+      <a href="#estoque" data-view="estoque">Estoque</a>
+      <a href="#pedidos" data-view="pedidos">Pedidos<span class="badge" data-badge="pedidos"></span></a>
+      <a href="#reposicao" data-view="reposicao">Reposição<span class="badge" data-badge="reposicao"></span></a>
+      <a href="#canais" data-view="canais">Canais</a>
+    </nav>
+    <div class="top-actions">
+      <button type="button" class="btn quiet live-btn" id="live-btn" aria-pressed="false"><span class="live-dot" aria-hidden="true"></span><span class="live-label">Vendas ao vivo</span></button>
+      <button type="button" class="btn primary" id="sim-btn">Simular venda</button>
+    </div>
+  </div>
+</header>
+
+<div class="demo-bar">
+  <p>Protótipo com dados fictícios da <strong>Loja Vértice</strong>. As vendas são simuladas e tudo fica salvo só neste navegador. <button type="button" class="link" data-reset>Restaurar dados de exemplo</button></p>
 </div>
 
+<main id="view" tabindex="-1"></main>
+
 <nav class="bottom-nav" aria-label="Seções">
-  <button data-view="hoje"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 4l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Hoje<span class="count" data-attn></span></button>
-  <button data-view="produtos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M3 12h18M3 17h18"/><path d="M6 4v3M12 4v3M18 4v3"/></svg>Produtos</button>
-  <button data-view="movimentacoes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M7 4 3 8M7 4l4 4M17 20V4M17 20l-4-4M17 20l4-4"/></svg>Movimentações</button>
+  <a href="#visao-geral" data-view="visao-geral"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>Geral</a>
+  <a href="#estoque" data-view="estoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-4 9 4-9 4zM3 8v8l9 4 9-4V8M12 12v8"/></svg>Estoque</a>
+  <a href="#pedidos" data-view="pedidos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>Pedidos<span class="badge" data-badge="pedidos"></span></a>
+  <a href="#reposicao" data-view="reposicao"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/></svg>Reposição<span class="badge" data-badge="reposicao"></span></a>
+  <a href="#canais" data-view="canais"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c6 0 7 6 9 6M4 18c6 0 7-6 9-6M13 12h7"/></svg>Canais</a>
 </nav>
 
-<!-- Registrar movimentação -->
-<dialog id="dlg-move" aria-labelledby="dlg-move-title">
-  <form method="dialog" novalidate>
-    <h2 id="dlg-move-title">Registrar movimentação</h2>
-    <div class="field">
-      <span class="legend" id="tipo-legend">Tipo</span>
-      <div class="segmented" role="radiogroup" aria-labelledby="tipo-legend">
-        <input type="radio" name="tipo" id="tipo-entrada" value="entrada" checked><label for="tipo-entrada">Entrada</label>
-        <input type="radio" name="tipo" id="tipo-saida" value="saida"><label for="tipo-saida">Saída</label>
-      </div>
-    </div>
-    <div class="field">
-      <label for="mv-produto">Produto</label>
-      <select id="mv-produto" name="produto" required></select>
-    </div>
-    <p class="stock-now" id="mv-stock"></p>
-    <div class="grid2">
-      <div class="field">
-        <label for="mv-qtd">Quantidade</label>
-        <input id="mv-qtd" name="qtd" type="number" inputmode="decimal" min="0" step="any" required>
-      </div>
-      <div class="field">
-        <label for="mv-motivo">Motivo</label>
-        <select id="mv-motivo" name="motivo"></select>
-      </div>
-    </div>
-    <div class="field" id="mv-validade-wrap">
-      <label for="mv-validade">Validade do lote recebido</label>
-      <input id="mv-validade" name="validade" type="date">
-      <span class="hint">Opcional. Atualiza a validade do produto.</span>
-    </div>
-    <p class="form-error" id="mv-error" role="alert"></p>
-    <div class="dialog-actions">
-      <button type="button" class="btn ghost" data-close>Cancelar</button>
-      <button type="submit" class="btn" id="mv-submit">Registrar entrada</button>
-    </div>
-  </form>
+<!-- Detalhe do produto -->
+<dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+  <div class="drawer-body" id="drawer-body"></div>
 </dialog>
 
-<!-- Produto -->
-<dialog id="dlg-prod" aria-labelledby="dlg-prod-title">
+<!-- Registrar entrada -->
+<dialog id="dlg-entrada" class="modal" aria-labelledby="entrada-title">
   <form method="dialog" novalidate>
-    <h2 id="dlg-prod-title">Novo produto</h2>
-    <div class="field"><label for="pd-nome">Nome</label><input id="pd-nome" name="nome" required autocomplete="off"></div>
-    <div class="grid2">
-      <div class="field"><label for="pd-ean">Código de barras</label><input id="pd-ean" name="ean" inputmode="numeric" autocomplete="off"></div>
-      <div class="field"><label for="pd-cat">Categoria</label><select id="pd-cat" name="categoria"></select></div>
-      <div class="field"><label for="pd-un">Unidade</label>
-        <select id="pd-un" name="unidade"><option value="un">Unidade (un)</option><option value="kg">Quilo (kg)</option><option value="cx">Caixa (cx)</option></select></div>
-      <div class="field"><label for="pd-validade">Validade</label><input id="pd-validade" name="validade" type="date"></div>
-      <div class="field"><label for="pd-qtd">Estoque atual</label><input id="pd-qtd" name="qtd" type="number" min="0" step="any" inputmode="decimal" required></div>
-      <div class="field"><label for="pd-min">Estoque mínimo</label><input id="pd-min" name="minimo" type="number" min="0" step="any" inputmode="decimal" required></div>
-      <div class="field"><label for="pd-custo">Custo (R$)</label><input id="pd-custo" name="custo" type="number" min="0" step="0.01" inputmode="decimal"></div>
-      <div class="field"><label for="pd-preco">Preço de venda (R$)</label><input id="pd-preco" name="preco" type="number" min="0" step="0.01" inputmode="decimal"></div>
+    <h2 id="entrada-title">Registrar entrada</h2>
+    <p class="muted" id="entrada-produto"></p>
+    <div class="field">
+      <label for="entrada-qtd">Quantidade recebida</label>
+      <input id="entrada-qtd" type="number" inputmode="numeric" min="1" step="1">
     </div>
-    <p class="form-error" id="pd-error" role="alert"></p>
-    <div class="dialog-actions">
-      <button type="button" class="btn ghost" data-close>Cancelar</button>
-      <button type="submit" class="btn" id="pd-submit">Salvar produto</button>
+    <p class="form-error" id="entrada-erro" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn quiet" data-close>Cancelar</button>
+      <button type="submit" class="btn primary">Registrar entrada</button>
     </div>
   </form>
 </dialog>
 
 <!-- Confirmar restauração -->
-<dialog id="dlg-reset" aria-labelledby="dlg-reset-title">
+<dialog id="dlg-reset" class="modal" aria-labelledby="reset-title">
   <form method="dialog">
-    <h2 id="dlg-reset-title">Restaurar dados de exemplo?</h2>
-    <p class="dialog-text">Os produtos e movimentações que você criou neste navegador serão substituídos pelos dados originais da demonstração.</p>
-    <div class="dialog-actions">
-      <button type="button" class="btn ghost" data-close>Cancelar</button>
-      <button type="submit" class="btn" value="ok">Restaurar dados</button>
+    <h2 id="reset-title">Restaurar dados de exemplo?</h2>
+    <p class="muted">Pedidos, ajustes e compras feitos neste navegador serão substituídos pelos dados originais do protótipo.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn quiet" data-close>Cancelar</button>
+      <button type="submit" class="btn primary" value="ok">Restaurar dados</button>
     </div>
   </form>
 </dialog>
 
+<div class="tooltip" id="tooltip" role="presentation" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js" defer></script>

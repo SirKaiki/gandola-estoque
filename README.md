@@ -1,35 +1,45 @@
-# Gôndola — controle de estoque para supermercados
+# Cais — estoque único para quem vende em marketplaces
 
-Demo de um sistema de estoque pensado para mercados e varejo. Mostra o que precisa de atenção hoje: produtos para repor, vencendo, vencidos ou sem estoque. Também registra entradas e saídas.
+Protótipo de um hub de estoque multicanal. O vendedor mantém **um estoque só**, e o Cais publica e sincroniza esse estoque no Mercado Livre, na Shopee, na Amazon e no site próprio. Uma venda em qualquer canal atualiza os outros na hora, então a loja não vende o que já não tem.
 
-**Acesse o demo:** https://sirkaiki.github.io/gandola-estoque/
+**Demo:** https://sirkaiki.github.io/gandola-estoque/
 
-## O que dá para fazer
+## O que o protótipo mostra
 
-- **Hoje na loja**: os produtos que precisam de ação aparecem como etiquetas de gôndola, em ordem de urgência: vencido, sem estoque, vencendo e abaixo do mínimo. Mostra também as vendas do dia, o valor em estoque, as perdas da semana e os mais vendidos.
-- **Produtos**: busca por nome ou código de barras, filtro por categoria e cadastro e edição de produtos com estoque mínimo, validade, custo e preço.
-- **Movimentações**: entradas (recebimento de fornecedor, devolução, ajuste) e saídas (venda, perda por vencimento, avaria, ajuste), com o histórico agrupado por dia. A entrada pode atualizar a validade do lote.
+- **Visão geral**: a última venda e o estoque sendo atualizado nos quatro canais, faturamento e margem do dia já descontadas as taxas, faturamento por canal nos últimos 14 dias, produtos em risco e o histórico de sincronizações.
+- **Estoque**: físico, reservado (vendido e ainda não enviado), disponível e cobertura em dias pelo ritmo de venda somado dos canais. No detalhe do produto aparecem o preço e o lucro por canal, o estoque de segurança e a opção de ligar ou desligar o anúncio em cada canal.
+- **Pedidos**: fila única com os pedidos de todos os canais. Ao marcar um pedido como enviado, o sistema dá baixa no estoque físico. Ao cancelar, as unidades voltam para os anúncios.
+- **Reposição**: sugestões de compra pelo giro e pelo prazo de cada fornecedor, descontando o que já está a caminho. Gera um pedido de compra por fornecedor, e ao receber a mercadoria o estoque e os anúncios são atualizados.
+- **Canais**: anúncios ativos e pausados, vendas por canal, sincronização manual e a opção de pausar as vendas de um canal inteiro.
+
+O botão **Simular venda** gera uma venda num canal aleatório, e **Vendas ao vivo** gera uma a cada 7 segundos. Assim dá para ver a sincronização acontecendo durante uma apresentação.
 
 ## Como funciona
 
-É uma página única em HTML, CSS e JavaScript puro, sem build e sem servidor. Os dados de exemplo são gerados em relação à data de hoje, então os alertas de validade sempre fazem sentido. O que for alterado fica salvo no `localStorage` do navegador. O link "Restaurar dados de exemplo" volta tudo ao estado original.
+Página estática em HTML, CSS e JavaScript puro, sem build e sem servidor. Os dados são fictícios e gerados em relação à data de hoje, incluindo o pico da Black Friday. Tudo que for alterado fica salvo no `localStorage` do navegador, e o link "Restaurar dados de exemplo" volta ao estado original.
 
-Para rodar localmente, sirva a pasta com qualquer servidor estático, por exemplo `python3 -m http.server`, e abra `http://localhost:8000`.
+Para rodar localmente:
+
+```
+python3 -m http.server
+```
+
+Depois abra `http://localhost:8000`.
 
 ## Segurança
 
-- **Content Security Policy** restritiva via `<meta>`: só carrega scripts, estilos e fontes do próprio site. Não há scripts inline nem conexões externas.
-- **Sem terceiros**: as fontes (Barlow, licença SIL OFL) são servidas pelo próprio repositório. Nenhuma requisição sai para Google ou CDNs, e o `Referrer-Policy` é `no-referrer`.
-- **Proteção contra XSS**: todo texto inserido na página passa por escape de HTML.
-- **Dados do navegador validados**: o que vem do `localStorage` é checado campo a campo. Dados corrompidos ou alterados à mão são descartados.
-- **Sem backend, login ou dados pessoais**: não há segredos nem dependências no repositório.
+- **Content Security Policy** restritiva: a página só carrega scripts, estilos e fontes do próprio site. Não há scripts inline nem conexões externas.
+- **Sem terceiros**: a fonte Schibsted Grotesk, sob licença SIL OFL, é servida pelo repositório, e o `Referrer-Policy` é `no-referrer`.
+- **Proteção contra XSS**: todo valor inserido no HTML passa por escape.
+- **Dados do navegador validados**: o que vem do `localStorage` é conferido campo a campo contra o catálogo. Dados corrompidos ou alterados são descartados.
+- **Sem backend, login ou dados pessoais reais**: não há segredos nem dependências no repositório.
 
-Limitação conhecida: o GitHub Pages não permite configurar cabeçalhos HTTP, então não há `frame-ancestors` ou `X-Frame-Options` contra embutir o site em iframe. Para um demo sem login e sem dados reais, o risco é baixo. Numa versão de produção com backend, esses cabeçalhos devem ser configurados no servidor.
+Limitação conhecida: o GitHub Pages não permite configurar cabeçalhos HTTP, então não há `frame-ancestors` nem `X-Frame-Options`. Na versão com backend, esses cabeçalhos devem ser configurados no servidor.
 
-## Próximos passos possíveis
+## Do protótipo ao produto
 
-- Leitura de código de barras pela câmera do celular
-- Backend com banco de dados e login por loja e por usuário
-- Pedido de compra automático para o fornecedor quando o estoque atinge o mínimo
-- Integração com o PDV para dar baixa nas vendas automaticamente
-- Relatórios de perdas, giro e curva ABC
+1. Integração real com as APIs dos marketplaces (Mercado Livre, Shopee e Amazon SP-API) para importar anúncios e pedidos e atualizar quantidades.
+2. Backend com fila de sincronização, banco de dados e login por empresa e por usuário.
+3. Kits e variações (um anúncio que consome vários SKUs).
+4. Etiquetas de envio, notas fiscais e integração com ERPs como o Bling.
+5. Relatórios de margem por canal, curva ABC e previsão de ruptura.
