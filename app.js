@@ -91,6 +91,7 @@ const CATALOGO = [
   ["SUP-CAR-MAG", "Suporte veicular magnético", "Preto", "Acessórios auto", 14, 59.9, 0, 4, 15, "sz", [1.4, 1.9, 0.6, 0.3]],
   ["CXS-PORT-AZL", "Caixa de som portátil", "Azul", "Áudio", 72, 219.9, 40, 3, 15, "sz", [0.9, 0.6, 0.5, 0.2]],
   ["SMW-FIT-PRT", "Smartwatch fitness", "Preto", "Wearables", 95, 289.9, 110, 3, 20, "sz", [0.8, 0.7, 0.6, 0.3]],
+  ["SMW-FIT-RSA", "Smartwatch fitness", "Rosa", "Wearables", 95, 289.9, 36, 3, 20, "sz", [0.4, 0.5, 0.3, 0.1]],
   ["RNG-LGT-26", "Ring light com tripé", "26 cm", "Foto e vídeo", 48, 149.9, 95, 3, 12, "luz", [0.7, 1.1, 0.3, 0.2]],
   ["HUB-USBC-7", "Hub USB-C 7 em 1", "Cinza espacial", "Informática", 62, 199.9, 95, 3, 15, "volt", [0.6, 0.3, 0.7, 0.3]],
   ["MOU-SF-GRF", "Mouse sem fio silencioso", "Grafite", "Informática", 26, 89.9, 145, 5, 12, "volt", [1.3, 1.1, 0.8, 0.4]],
@@ -103,6 +104,15 @@ const CATALOGO = [
   ["PEL-VID-3D", "Película de vidro 3D", "Universal 6,1 pol.", "Celular", 2, 24.9, 22, 6, 10, "sz", [2.8, 4.1, 0.9, 0.5]],
   ["PWB-10K-PRT", "Power bank 10.000 mAh", "Preto", "Energia", 44, 159.9, 125, 4, 15, "volt", [1.1, 1.4, 0.8, 0.3]]
 ];
+
+// Kits: um anúncio que consome vários SKUs. Disponível = mínimo entre os componentes.
+// id, nome, preço base, componentes [sku, qtd], giro/dia [ml, sh, az, site]
+const KITS = [
+  { id: "KIT-CARGA", nome: "Kit carregamento rápido", preco: 99.9, itens: [["CAR-20W-USBC", 1], ["CAB-USBC-2M", 1]], giro: [0.8, 0.9, 0.4, 0.2] },
+  { id: "KIT-IPH15", nome: "Kit proteção iPhone 15", preco: 49.9, itens: [["CAP-IPH15-TR", 1], ["PEL-VID-3D", 2]], giro: [0.9, 1.4, 0.3, 0.2] },
+  { id: "KIT-HOME", nome: "Kit home office", preco: 289.9, itens: [["MOU-SF-GRF", 1], ["HUB-USBC-7", 1], ["ORG-CABO-KIT", 1]], giro: [0.3, 0.2, 0.3, 0.1] }
+];
+const KIT = Object.fromEntries(KITS.map(k => [k.id, k]));
 
 function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 
@@ -267,7 +277,7 @@ function clean(s) {
   const itensOk = it => Array.isArray(it) && it.length > 0 && it.length <= 20 && it.every(i => i && skus.has(i.sku) && num(i.qtd, 1e5) > 0 && num(i.preco ?? i.custo, 1e6) !== null);
   const pedidos = (Array.isArray(s.pedidos) ? s.pedidos : []).slice(0, 3000).filter(o =>
     o && ID_OK.test(o.id) && CH[o.canal] && STATUS_PED.includes(o.status) && time(o.t) && itensOk(o.itens) && num(o.total, 1e8) !== null
-  ).map(o => ({ id: o.id, canal: o.canal, numero: txt(o.numero, 32), itens: o.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), preco: Number(i.preco) })), total: Number(o.total), status: o.status, t: time(o.t) }));
+  ).map(o => ({ id: o.id, canal: o.canal, numero: txt(o.numero, 32), itens: o.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), preco: Number(i.preco) })), total: Number(o.total), status: o.status, t: time(o.t), ...(KIT[o.kit] ? { kit: o.kit } : {}) }));
   const hist = {};
   if (s.hist && typeof s.hist === "object") for (const [k, v] of Object.entries(s.hist).slice(0, 60)) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === "object") hist[k] = Object.fromEntries(ALL_IDS.map(c => [c, num(v[c], 1e8) ?? 0]));
@@ -283,7 +293,7 @@ function clean(s) {
   const canais = Object.fromEntries(ALL_CHANNELS.filter(c => !c.extra || (sc[c.id] && typeof sc[c.id] === "object")).map(c => c.id).map(c => [c, { ativo: !(s.canais && s.canais[c] && s.canais[c].ativo === false), sync: (s.canais && s.canais[c] && time(s.canais[c].sync)) || Date.now() }]));
   let dock = null;
   if (s.dock && skus.has(s.dock.sku) && num(s.dock.antes) !== null && num(s.dock.depois) !== null && time(s.dock.t)) {
-    dock = { pedidoId: txt(s.dock.pedidoId, 16), sku: s.dock.sku, antes: Number(s.dock.antes), depois: Number(s.dock.depois), t: time(s.dock.t) };
+    dock = { pedidoId: txt(s.dock.pedidoId, 16), sku: s.dock.sku, antes: Number(s.dock.antes), depois: Number(s.dock.depois), t: time(s.dock.t), ...(KIT[s.dock.kit] ? { kit: s.dock.kit } : {}) };
   }
   return { v: 1, produtos, pedidos, hist, compras, atividade, canais, dock };
 }
@@ -319,6 +329,25 @@ function emTransito(sku) {
   let n = 0;
   for (const c of state.compras) if (c.status === "aberto") for (const i of c.itens) if (i.sku === sku) n += i.qtd;
   return n;
+}
+
+/* ---------- kits ---------- */
+const kitComp = k => k.itens.map(([sku, q]) => ({ p: prod(sku), q }));
+const kitDisp = k => Math.min(...kitComp(k).map(({ p, q }) => Math.floor(disponivel(p) / q)));
+const kitPub = (k, c) => state.canais[c] && state.canais[c].ativo ? Math.min(...kitComp(k).map(({ p, q }) => Math.floor(Math.max(0, disponivel(p) - p.seguranca) / q))) : 0;
+const kitLimite = k => kitComp(k).reduce((a, b) => (Math.floor(disponivel(b.p) / b.q) < Math.floor(disponivel(a.p) / a.q) ? b : a));
+const kitGiro = k => giroDe(k.giro);
+const precoKit = (k, c) => Math.floor(k.preco * (1 + CH[c].ajuste)) + 0.9;
+const kitsCom = sku => KITS.filter(k => k.itens.some(([s]) => s === sku));
+// Quantas vezes o kit foi pedido (a partir da quantidade do primeiro componente)
+const kitQtd = o => Math.max(1, Math.round(o.itens[0].qtd / KIT[o.kit].itens[0][1]));
+const descPedido = o => o.kit && KIT[o.kit] ? `${kitQtd(o)}× ${KIT[o.kit].nome}` : `${o.itens[0].qtd}× ${nomeCompleto(prod(o.itens[0].sku))}`;
+
+function novoPedidoKit(k, canal, n, t, status) {
+  const total = precoKit(k, canal) * n;
+  const base = k.itens.reduce((s, [sku, q]) => s + prod(sku).preco * q, 0);
+  const itens = k.itens.map(([sku, q]) => ({ sku, qtd: q * n, preco: Math.round(total * (prod(sku).preco * q / base) / (q * n) * 100) / 100 }));
+  return { id: uid(), canal, numero: numeroPedido(canal, Math.random), itens, total: Math.round(total * 100) / 100, status, t, kit: k.id };
 }
 
 function situacao(p) {
@@ -357,9 +386,14 @@ function simularVenda() {
     const pub = publicado(p, c);
     if (pub > 0) opcoes.push({ p, c, w: p.giro[c], pub });
   }
+  for (const k of KITS) for (const c of CH_IDS) {
+    const pub = kitPub(k, c);
+    if (pub > 0) opcoes.push({ k, c, w: kitGiro(k)[c], pub });
+  }
   if (!opcoes.length) { toast("Nenhum anúncio com estoque. Registre uma entrada ou receba um pedido de compra."); return; }
   let x = Math.random() * opcoes.reduce((s, o) => s + o.w, 0);
   const pick = opcoes.find(o => (x -= o.w) <= 0) || opcoes[0];
+  if (pick.k) { venderKit(pick); return; }
   const { p, c } = pick;
   const qtd = Math.min(pick.pub, Math.random() < 0.15 ? 2 : 1);
   const antes = disponivel(p);
@@ -381,22 +415,40 @@ function simularVenda() {
   toast(`Nova venda no ${CH[c].nome}: ${qtd}× ${p.nome}. Estoque sincronizado.`);
 }
 
+function venderKit({ k, c }) {
+  const antes = kitDisp(k);
+  const comps = kitComp(k);
+  const canaisAntes = comps.map(({ p }) => canaisPublicando(p).length);
+  const o = novoPedidoKit(k, c, 1, Date.now(), "novo");
+  state.pedidos.unshift(o);
+  const lim = kitLimite(k);
+  state.dock = { pedidoId: o.id, sku: lim.p.sku, kit: k.id, antes, depois: kitDisp(k), t: o.t };
+  CH_IDS.forEach(id => { if (state.canais[id].ativo) state.canais[id].sync = Date.now(); });
+  log("venda", `Venda no ${CH[c].nome}: 1× ${k.nome}.`);
+  log("sync", `${k.nome}: ${comps.map(({ p, q }) => `${q}× ${p.nome}`).join(" + ")} reservados. Kit e anúncios avulsos atualizados em ${plural(CH_IDS.filter(id => state.canais[id].ativo).length, "canal", "canais")}.`);
+  comps.forEach(({ p }, i) => { if (canaisAntes[i] && !canaisPublicando(p).length) log("pausa", `${nomeCompleto(p)} chegou ao estoque de segurança. Anúncios pausados.`); });
+  ui.animar = true;
+  save(); render();
+  toast(`Nova venda no ${CH[c].nome}: 1× ${k.nome}. Componentes reservados e canais sincronizados.`);
+}
+
 function mudarPedido(id, acao) {
   const o = state.pedidos.find(x => x.id === id);
   if (!o) return;
   const p = prod(o.itens[0].sku);
   const desc = `${CH[o.canal].nome} ${o.numero}`;
+  const itensTxt = o.kit ? `dos itens de ${descPedido(o)}` : `de ${plural(o.itens[0].qtd, "unidade", "unidades")} de ${nomeCompleto(p)}`;
   if (acao === "separar" && o.status === "novo") { o.status = "separacao"; toast(`Pedido ${desc} em separação`); }
   else if (acao === "enviar" && o.status === "separacao") {
     o.status = "enviado";
     o.itens.forEach(i => { const q = prod(i.sku); q.fisico = Math.max(0, q.fisico - i.qtd); });
-    log("envio", `Pedido ${desc} enviado. Baixa de ${plural(o.itens[0].qtd, "unidade", "unidades")} de ${nomeCompleto(p)}.`);
+    log("envio", `Pedido ${desc} enviado. Baixa ${itensTxt}.`);
     toast(`Pedido ${desc} marcado como enviado`);
   } else if (acao === "cancelar" && ABERTOS.has(o.status)) {
     const antes = canaisPublicando(p).length;
     o.status = "cancelado";
     const depois = canaisPublicando(p).length;
-    log("sync", `Pedido ${desc} cancelado. ${plural(o.itens[0].qtd, "unidade voltou", "unidades voltaram")} para os anúncios${depois > antes ? ", que foram reativados" : ""}.`);
+    log("sync", `Pedido ${desc} cancelado. ${o.kit ? `Os itens de ${descPedido(o)} voltaram` : plural(o.itens[0].qtd, "unidade voltou", "unidades voltaram")} para os anúncios${depois > antes ? ", que foram reativados" : ""}.`);
     toast(`Pedido ${desc} cancelado. Estoque devolvido aos canais.`);
   } else return;
   save(); render();
@@ -569,15 +621,17 @@ function dockHTML() {
   const d = state.dock;
   if (!d) return `<section class="dock"><p class="dock-empty">Simule uma venda para ver o estoque sincronizando entre os canais.</p></section>`;
   const p = prod(d.sku);
+  const k = d.kit && KIT[d.kit];
   const o = state.pedidos.find(x => x.id === d.pedidoId);
-  const disp = disponivel(p);
+  const disp = k ? kitDisp(k) : disponivel(p);
+  const pubDe = c => (k ? kitPub(k, c) : publicado(p, c));
   const linhas = CHANNELS.map((c, i) => {
-    const pub = publicado(p, c.id);
+    const pub = pubDe(c.id);
     const origem = o && o.canal === c.id;
     let estado;
     if (!state.canais[c.id].ativo) estado = "Vendas pausadas neste canal";
-    else if (!p.canais[c.id]) estado = "Anúncio desativado para este produto";
-    else if (pub === 0) estado = disp > 0 ? "Pausado: só resta o estoque de segurança" : "Pausado: sem estoque";
+    else if (!k && !p.canais[c.id]) estado = "Anúncio desativado para este produto";
+    else if (pub === 0) estado = disp > 0 ? "Pausado: só resta o estoque de segurança" : k ? `Pausado: falta ${kitLimite(k).p.nome}` : "Pausado: sem estoque";
     else estado = origem ? `Venda recebida às ${hhmmss(d.t)}` : `Atualizado às ${hhmmss(Math.max(d.t + 1200 + i * 350, 0))}`;
     return `<li class="${pub === 0 ? "paused" : ""}" data-ch="${c.id}">
       <span class="dock-ch-name"><i class="dot ch-${c.id}" aria-hidden="true"></i>${esc(c.nome)}</span>
@@ -586,7 +640,7 @@ function dockHTML() {
   }).join("");
   const wires = CHANNELS.map((c, i) => {
     const y = (i + 0.5) * (100 / CHANNELS.length);
-    const ativo = publicado(p, c.id) > 0;
+    const ativo = pubDe(c.id) > 0;
     return `<path d="M0 50 C 24 50, 20 ${y}, 44 ${y}" stroke="${ativo ? `var(--c-${c.id})` : "#4A6275"}" vector-effect="non-scaling-stroke"/>`;
   }).join("");
   return `
@@ -595,14 +649,15 @@ function dockHTML() {
       <h2 id="dock-t" class="dock-kicker">Última venda, sincronizada em todos os canais</h2>
       <div class="dock-order">
         ${o ? chChip(o.canal) : ""}
-        <p class="dock-order-title">${o ? `${o.itens[0].qtd}× ` : ""}${esc(nomeCompleto(p))}</p>
+        <p class="dock-order-title">${o ? esc(descPedido(o)) : esc(k ? k.nome : nomeCompleto(p))}</p>
+        ${k ? `<p class="dock-order-kit">${esc(k.itens.map(([sku, q]) => `${q}× ${nomeCompleto(prod(sku))}`).join(" + "))}</p>` : ""}
         <p class="dock-order-meta">${o ? `Pedido ${esc(o.numero)}, ${brl.format(o.total)}, ${esc(quando(o.t))}` : esc(quando(d.t))}</p>
       </div>
     </div>
     <div class="dock-core">
-      <div class="dock-core-label">Disponível para venda</div>
-      <div class="dock-num" id="dock-num">${nf.format(disp)}<small>un</small></div>
-      <div class="dock-delta">${d.antes !== d.depois ? `Eram ${nf.format(d.antes)} antes desta venda` : ""}${p.seguranca ? `${d.antes !== d.depois ? ". " : ""}${nf.format(p.seguranca)} de segurança` : ""}</div>
+      <div class="dock-core-label">${k ? "Kits disponíveis para venda" : "Disponível para venda"}</div>
+      <div class="dock-num" id="dock-num">${nf.format(disp)}<small>${k ? (disp === 1 ? "kit" : "kits") : "un"}</small></div>
+      <div class="dock-delta">${d.antes !== d.depois ? `Eram ${nf.format(d.antes)} antes desta venda` : ""}${k ? `${d.antes !== d.depois ? ". " : ""}Limitado por ${esc(kitLimite(k).p.nome)}` : p.seguranca ? `${d.antes !== d.depois ? ". " : ""}${nf.format(p.seguranca)} de segurança` : ""}</div>
     </div>
     <div class="dock-right">
       <svg class="dock-wires" viewBox="0 0 44 100" preserveAspectRatio="none" aria-hidden="true">${wires}</svg>
@@ -734,6 +789,28 @@ function viewEstoque() {
     ${rows ? `<div class="table-scroll"><table class="table table-cards">
       <thead><tr><th>Produto</th><th class="num">Físico</th><th class="num hide-sm">Reservado</th><th class="num">Disponível</th><th>Cobertura</th><th>Canais</th><th>Situação</th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : `<p class="empty">Nenhum produto encontrado. Confira a busca ou o filtro.</p>`}
+  </section>
+  ${kitsHTML(q)}`;
+}
+function kitsHTML(q) {
+  const lista = KITS.filter(k => !q || k.nome.toLowerCase().includes(q) || k.id.toLowerCase().includes(q) || k.itens.some(([sku]) => nomeCompleto(prod(sku)).toLowerCase().includes(q) || sku.toLowerCase().includes(q)));
+  if (!lista.length) return "";
+  const rows = lista.map(k => {
+    const lim = kitLimite(k), disp = kitDisp(k);
+    const s = disp <= 0 ? situacao(lim.p).rank === 0 ? situacao(lim.p) : { cls: "st-bad", icon: ICON.bad, label: "Sem kits" } : situacao(lim.p);
+    return `<tr>
+      <td class="span"><div class="prod"><span class="thumb kit-thumb" aria-hidden="true">Kit</span><div><span class="prod-name">${esc(k.nome)}</span><span class="prod-sku">${esc(k.id)}</span></div></div></td>
+      <td class="span" data-label="Componentes"><ul class="kit-comp">${kitComp(k).map(({ p, q }) => `<li><button type="button" class="link" data-acao="abrir" data-id="${esc(p.sku)}">${q}× ${esc(nomeCompleto(p))}</button> <span class="muted">${nf.format(disponivel(p))} disp.</span>${p === lim.p ? ` <span class="tag tag-lim">Limita o kit</span>` : ""}</li>`).join("")}</ul></td>
+      <td class="num" data-label="Kits disponíveis"><span class="qty-strong">${nf.format(disp)}</span></td>
+      <td data-label="Canais"><span class="chdots" aria-label="Anunciado em ${CH_IDS.filter(c => kitPub(k, c) > 0).length} de ${CH_IDS.length} canais">${CH_IDS.map(c => `<i class="ch-${c}${kitPub(k, c) > 0 ? "" : " off"}" title="${esc(CH[c].nome)}: ${kitPub(k, c) > 0 ? `${kitPub(k, c)} anunciados` : "pausado"}"></i>`).join("")}</span></td>
+      <td class="right">${statusChip(s)}</td>
+    </tr>`;
+  }).join("");
+  return `<section class="panel spaced" aria-labelledby="kits-t">
+    <div class="panel-head"><div><h2 id="kits-t">Kits</h2><p>Um anúncio que consome vários produtos. O kit disponível é o mínimo entre os componentes, e cada venda reserva todos eles.</p></div></div>
+    <div class="table-scroll"><table class="table table-cards">
+      <thead><tr><th>Kit</th><th>Componentes</th><th class="num">Kits disponíveis</th><th>Canais</th><th>Situação</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
   </section>`;
 }
 const iniciais = p => p.nome.split(/\s+/).filter(w => w.length > 2).slice(0, 2).map(w => w[0]).join("").toUpperCase();
@@ -746,6 +823,20 @@ function abrirProduto(sku) {
   const d = $("#drawer");
   if (!d.open) d.showModal();
   $("#drawer [data-acao='fechar']").focus();
+}
+function variacoesHTML(p) {
+  const irmaos = state.produtos.filter(x => x.nome === p.nome);
+  const kits = kitsCom(p.sku);
+  let h = "";
+  if (irmaos.length > 1) h += `<h3>Variações do anúncio</h3>
+    <p class="note">Um anúncio por canal, com uma variação para cada SKU. Cada variação tem estoque próprio.</p>
+    <ul class="var-list">${irmaos.map(x => `<li>${x.sku === p.sku ? `<span class="var-chip on" aria-current="true">${esc(x.variacao)}<small>${nf.format(disponivel(x))} disp.</small></span>` : `<button type="button" class="var-chip" data-acao="abrir" data-id="${esc(x.sku)}">${esc(x.variacao)}<small>${nf.format(disponivel(x))} disp.</small></button>`}</li>`).join("")}</ul>`;
+  if (kits.length) h += `<h3>Usado em kits</h3><ul class="list">${kits.map(k => {
+    const q = k.itens.find(([s]) => s === p.sku)[1];
+    const limita = kitLimite(k).p.sku === p.sku;
+    return `<li><div><span class="li-title">${esc(k.nome)}</span><div class="li-meta">${q} por kit. ${plural(kitDisp(k), "kit disponível", "kits disponíveis")}</div></div>${limita ? `<span class="tag tag-lim">Limita o kit</span>` : ""}</li>`;
+  }).join("")}</ul>`;
+  return h;
 }
 function renderDrawer() {
   const p = prod(ui.drawerSku);
@@ -765,6 +856,7 @@ function renderDrawer() {
       <div><dt>Disponível</dt><dd>${nf.format(disponivel(p))}</dd></div>
       <div><dt>Cobertura</dt><dd>${d === Infinity ? "—" : `${nf.format(Math.floor(d))} d`}</dd></div>
     </dl>
+    ${variacoesHTML(p)}
     <h3>Anúncios por canal</h3>
     <div class="table-scroll"><table class="table">
       <thead><tr><th>Canal</th><th class="num">Anunciado</th><th class="num">Preço</th><th class="num">Lucro/un.</th><th><span class="sr-only">Ativo</span></th></tr></thead>
@@ -806,7 +898,7 @@ function viewPedidos() {
     if (ABERTOS.has(o.status)) acoes += ` <button type="button" class="btn quiet small" data-acao="cancelar" data-id="${o.id}">Cancelar</button>`;
     return `<tr>
       <td class="span"><div>${chChip(o.canal)}</div><span class="prod-sku">${esc(o.numero)}</span></td>
-      <td class="span"><span class="prod-name">${i.qtd}× ${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}</span></td>
+      <td class="span">${o.kit ? `<span class="prod-name">${esc(descPedido(o))} <span class="tag">Kit</span></span><span class="prod-sku">${esc(o.itens.map(x => `${x.qtd}× ${prod(x.sku).nome}`).join(" + "))}</span>` : `<span class="prod-name">${i.qtd}× ${esc(nomeCompleto(p))}</span><span class="prod-sku">${esc(p.sku)}</span>`}</td>
       <td class="num" data-label="Total">${brl.format(o.total)}</td>
       <td data-label="Recebido">${esc(quando(o.t))}</td>
       <td class="right"><span class="status ${stCls[o.status]}">${stIco[o.status]}${stLbl[o.status]}</span></td>
