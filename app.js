@@ -666,7 +666,7 @@ function feedHTML(n) {
   const itens = state.atividade.slice(0, n);
   if (!itens.length) return `<p class="empty">Nenhuma sincronização ainda.</p>`;
   const novo = Date.now() - 4000;
-  return `<ul class="list feed">${itens.map(a => `<li class="${a.t > novo ? "new" : ""}"><span class="ic ic-${a.tipo}">${ICON[a.tipo] || ICON.dot}</span><span>${esc(a.texto)}</span><span class="when">${esc(quando(a.t))}</span></li>`).join("")}</ul>`;
+  return `<ul class="list feed">${itens.map(a => `<li class="${a.t > novo ? "new" : ""}"><span class="ic ic-${a.tipo}">${ICON[a.tipo] || ICON.dot}</span><span>${esc(a.texto.replace(/\.\.(?!\.)/g, "."))}</span><span class="when">${esc(quando(a.t))}</span></li>`).join("")}</ul>`;
 }
 
 /* ---------- Estoque ---------- */

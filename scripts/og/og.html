@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Cais — imagem de prévia</title>
+<style>
+@font-face { font-family: "SG"; font-weight: 400; src: url("../../fonts/schibsted-grotesk-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "SG"; font-weight: 500; src: url("../../fonts/schibsted-grotesk-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "SG"; font-weight: 600; src: url("../../fonts/schibsted-grotesk-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "SG"; font-weight: 700; src: url("../../fonts/schibsted-grotesk-latin-700-normal.woff2") format("woff2"); }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { width: 1200px; height: 630px; background: #102A3C; color: #E9F0F4; font-family: "SG", sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+.wrap { display: grid; grid-template-columns: 1fr 470px; gap: 56px; height: 100%; padding: 64px 72px; align-items: center; }
+.brand { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 34px; color: #fff; }
+.brand svg { width: 46px; height: 46px; color: #fff; }
+h1 { font-size: 64px; line-height: 1.02; letter-spacing: -.03em; font-weight: 700; color: #fff; margin: 40px 0 22px; }
+p { font-size: 25px; line-height: 1.38; color: #9FB3C1; margin: 0; max-width: 560px; }
+.card { background: #1B3B51; border-radius: 18px; padding: 28px 30px; }
+.lbl { font-size: 18px; color: #9FB3C1; }
+.num { font-size: 92px; font-weight: 700; letter-spacing: -.04em; color: #fff; line-height: 1; margin: 8px 0 22px; }
+.num small { font-size: 26px; color: #9FB3C1; font-weight: 500; letter-spacing: 0; margin-left: 6px; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 13px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 23px; font-weight: 500; color: #fff; }
+li span { display: flex; align-items: center; gap: 12px; }
+li i { width: 16px; height: 16px; border-radius: 4px; display: block; }
+li b { font-weight: 600; }
+.sale { font-style: normal; font-size: 15px; color: #fff; background: rgba(37,125,224,.35); border-radius: 999px; padding: 3px 10px; margin-left: 6px; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7c8 0 10 9 12 9M4 13c6 0 8 3 12 3M4 19c6 0 8-3 12-3M4 25c8 0 10-9 12-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="16" y="11" width="12" height="10" rx="2.5" fill="currentColor"/></svg>Cais</div>
+    <h1>Um estoque só para todos os seus canais.</h1>
+    <p>Vendeu no Mercado Livre? Shopee, Amazon e o site próprio se atualizam na hora. Nada de vender o que acabou.</p>
+  </div>
+  <div class="card">
+    <div class="lbl">Disponível para venda</div>
+    <div class="num">172<small>un</small></div>
+    <ul>
+      <li><span><i style="background:#257DE0"></i>Mercado Livre<em class="sale">Venda agora</em></span><b>167</b></li>
+      <li><span><i style="background:#F47230"></i>Shopee</span><b>167</b></li>
+      <li><span><i style="background:#00B894"></i>Amazon</span><b>167</b></li>
+      <li><span><i style="background:#F2A600"></i>Site próprio</span><b>167</b></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
