@@ -1,0 +1,45 @@
+name: Teste de fumaça
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Checkout numa pasta com o nome do repositório, para servir o site em
+      # /gandola-estoque/, como no GitHub Pages (a página 404 usa esses caminhos).
+      - uses: actions/checkout@v4
+        with:
+          path: gandola-estoque
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar o Playwright e o Chromium
+        run: |
+          pip install playwright==1.65.2
+          python -m playwright install --with-deps chromium
+
+      - name: Servir o site
+        run: |
+          python -m http.server 8000 --directory "$GITHUB_WORKSPACE" > /dev/null 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/gandola-estoque/ > /dev/null && break; sleep 1; done
+
+      - name: Rodar o teste de fumaça
+        run: python gandola-estoque/scripts/smoke_test.py http://localhost:8000/gandola-estoque/
+
+      - name: Guardar os prints
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prints
+          path: gandola-estoque/scripts/out/*.png
+          retention-days: 7

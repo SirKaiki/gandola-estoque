@@ -15,6 +15,9 @@ Site estático, **sem build e sem dependências em tempo de execução**:
 - `styles.css`: todos os estilos e os tokens de design em `:root`.
 - `app.js`: todo o JavaScript num IIFE, com dados de exemplo, estado, cálculos, telas, eventos e simulação.
 - `og.png`: prévia de link 1200×630, gerada por `scripts/make_og.py` a partir de `scripts/og/og.html`.
+- `404.html`: página de erro do GitHub Pages. Usa caminhos absolutos com `/gandola-estoque/` (a CSP proíbe `<base>`); troque o prefixo se o repositório for renomeado.
+- `docs/`: imagens do README, geradas por `scripts/make_screens.py`. Gere de novo quando o visual mudar.
+- `.github/workflows/smoke.yml`: roda o teste de fumaça a cada push, com o site servido em `/gandola-estoque/`.
 - `fonts/`: Schibsted Grotesk em woff2, licença OFL.
 - `favicon.svg`
 
@@ -28,7 +31,7 @@ Outras peças:
 - **Alertas:** `alertas()` calcula tudo a partir do estado (sem estoque, pedido aberto há mais de 24 h, compra com previsão vencida). Nada é salvo.
 - **CSV:** exportação com `;`, vírgula decimal, BOM e proteção contra fórmula (`celula()`). Importação valida linha a linha; produtos novos ganham `importado: true` e são validados em `clean()`.
 - **Tour:** `TOUR` em `app.js`; cada passo tem `view`, seletor `alvo` e texto.
-- **Dashboard (visão geral):** `state.vendas` guarda o histórico de 13 a 2 dias atrás como unidades por dia, SKU e canal; ontem e hoje vêm dos pedidos. `diasMetricas()` junta os dois e deriva faturamento, pedidos, margem e mais vendidos. O período (`ui.periodo`: hoje, 7d, 14d) vale para indicadores, gráfico, mais vendidos e desempenho por canal. "Hoje" compara com ontem até o mesmo horário; 7 dias compara com os 7 anteriores. A faixa de operação e as listas de baixo mostram o agora e não seguem o período.
+- **Dashboard (visão geral):** `state.vendas` guarda o histórico de 28 a 2 dias atrás como unidades por dia, SKU e canal; ontem e hoje vêm dos pedidos. `diasMetricas()` junta os dois e deriva faturamento, pedidos, margem e mais vendidos. O período (`ui.periodo`: hoje, 7d, 14d) vale para indicadores, gráfico, mais vendidos e desempenho por canal. "Hoje" compara com ontem até o mesmo horário. 7 e 14 dias usam só dias completos (até ontem) e comparam com o mesmo número de dias logo antes, para não pôr um dia pela metade contra dias inteiros. A faixa de operação e as listas de baixo mostram o agora e não seguem o período.
 
 Conceitos do domínio:
 - **disponível** = físico − reservado (pedidos `novo` e `separacao`)
@@ -61,9 +64,11 @@ Conceitos do domínio:
 ## Como testar
 
 ```
-python3 -m http.server 8000
-python3 scripts/smoke_test.py http://localhost:8000/
+cd .. && python3 -m http.server 8000     # na pasta acima do repositório
+python3 scripts/smoke_test.py http://localhost:8000/gandola-estoque/
 ```
+
+Servir a partir da pasta acima reproduz o caminho do GitHub Pages e inclui a página 404 no teste. Servir na raiz do repositório (`http://localhost:8000/`) também funciona, mas pula a 404.
 
 Se o Chromium do Playwright não estiver instalado, defina `CHROME_PATH` (no ambiente na nuvem: `/opt/pw-browsers/chromium`).
 
