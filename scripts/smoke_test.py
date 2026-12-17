@@ -65,7 +65,8 @@ with sync_playwright() as p:
             if pg.locator(".kpis .kpi").count() != 4: problemas.append(f"{nome}: dashboard {per} sem os 4 indicadores")
             if pg.locator(".ch-table tbody tr").count() < 2: problemas.append(f"{nome}: tabela de canais vazia em {per}")
             if not pg.locator(".rank li").count(): problemas.append(f"{nome}: mais vendidos vazio em {per}")
-            if per != "14d" and not pg.locator(".kpis .delta-v").count(): problemas.append(f"{nome}: sem comparação com o período anterior em {per}")
+            # "Hoje" só tem comparação quando ontem já vendia no mesmo horário (de madrugada, não)
+            if per != "hoje" and pg.locator(".kpis .delta-v").count() != 4: problemas.append(f"{nome}: indicadores sem comparação com o período anterior em {per}")
             esperado = ".ln-hoje" if per == "hoje" else ".col"
             if not pg.locator(f"#chart {esperado}").count(): problemas.append(f"{nome}: gráfico errado em {per}")
         pg.click("[data-acao='periodo'][data-id='hoje']"); pg.wait_for_timeout(200)
@@ -208,6 +209,21 @@ with sync_playwright() as p:
         if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
             problemas.append(f"360 px: rolagem horizontal em {v or 'apresentação'}")
     pg.screenshot(path=f"{OUT}/360-canais.png"); pg.close()
+
+    # Botão "Vendas ao vivo" no celular: ícone visível, não só a bolinha
+    pg = ctx.new_page(); pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(APP); pg.wait_for_timeout(300)
+    if not pg.locator("#live-btn .live-ic").is_visible(): problemas.append("celular: botão Vendas ao vivo sem ícone")
+    pg.close()
+
+    # Página 404 (só quando o site está sob /gandola-estoque/, como no GitHub Pages)
+    if URL.rstrip("/").endswith("/gandola-estoque"):
+        pg = ctx.new_page()
+        pg.on("console", lambda m: problemas.append(f"404 console {m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        resp = pg.goto(URL + "404.html"); pg.wait_for_timeout(300)
+        if "Esta página não existe" not in pg.locator("h1").inner_text(): problemas.append("404: título errado")
+        if pg.evaluate("getComputedStyle(document.body).fontFamily").find("Schibsted") < 0: problemas.append("404: estilos não carregaram")
+        pg.screenshot(path=f"{OUT}/404.png"); pg.close()
 
     # Links antigos (/#estoque) vão para o app
     pg = ctx.new_page(); pg.goto(URL + "#estoque"); pg.wait_for_timeout(400)

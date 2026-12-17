@@ -152,10 +152,10 @@ function seed() {
   }));
   const bySku = Object.fromEntries(produtos.map(p => [p.sku, p]));
 
-  // Histórico de 13 a 2 dias atrás: unidades vendidas por dia, SKU e canal.
+  // Histórico de 28 a 2 dias atrás: unidades vendidas por dia, SKU e canal.
   // Faturamento, pedidos, margem e mais vendidos saem daqui.
   const vendas = {};
-  for (let d = 13; d >= 2; d--) {
+  for (let d = 28; d >= 2; d--) {
     const t = hoje - d * DAY;
     const wd = new Date(t).getDay();
     const fator = isBlackFridayWindow(t) * (wd === 0 ? 0.8 : wd === 6 ? 0.9 : 1);
@@ -317,6 +317,8 @@ function clean(s) {
     }
     vendas[k] = d;
   }
+  // Dados de uma versão antiga, com menos de 4 semanas de histórico: volta ao seed
+  if (Object.keys(vendas).length < 20) return null;
   const compras = (Array.isArray(s.compras) ? s.compras : []).slice(0, 200).filter(c =>
     c && ID_OK.test(c.id) && ["aberto", "recebido"].includes(c.status) && time(c.t) && time(c.previsao) && itensOk(c.itens)
   ).map(c => ({ id: c.id, numero: txt(c.numero, 16), fornecedor: txt(c.fornecedor, 60), status: c.status, t: time(c.t), previsao: time(c.previsao), recebido: time(c.recebido) || undefined, itens: c.itens.map(i => ({ sku: i.sku, qtd: Math.round(i.qtd), custo: Number(i.custo) })) }));
@@ -614,11 +616,11 @@ function somarPedido(a, o) {
   return a;
 }
 
-// 14 dias: histórico (vendas por SKU e canal) + pedidos individuais. Só canais conectados.
+// 29 dias (28 completos e hoje): histórico por SKU e canal + pedidos individuais. Só canais conectados.
 function diasMetricas() {
   const hoje = startOfDay(Date.now());
   const dias = [], porK = {};
-  for (let d = 13; d >= 0; d--) {
+  for (let d = 28; d >= 0; d--) {
     const t = hoje - d * DAY, k = isoDay(t);
     const dia = { t, k, tot: acum(), ch: Object.fromEntries(CH_IDS.map(c => [c, acum()])), sku: {} };
     dias.push(dia); porK[k] = dia;
@@ -657,7 +659,7 @@ function agregar(dias) {
 }
 // Compatível com a tela de canais: faturamento por dia e canal
 function serie14() {
-  return diasMetricas().map(d => ({ t: d.t, k: d.k, v: Object.fromEntries(CH_IDS.map(c => [c, d.ch[c].fat])), total: d.tot.fat }));
+  return diasMetricas().slice(-14).map(d => ({ t: d.t, k: d.k, v: Object.fromEntries(CH_IDS.map(c => [c, d.ch[c].fat])), total: d.tot.fat }));
 }
 
 // Recorte do período escolhido e o período anterior para comparar
@@ -668,11 +670,13 @@ function recorte(dias) {
     state.pedidos.forEach(o => { if (o.status !== "cancelado" && o.t >= hoje - DAY && o.t <= agora - DAY && CH_IDS.includes(o.canal)) somarPedido(ant, o); });
     return { sel: dias.slice(-1), atual: agregar(dias.slice(-1)), ant, comp: `ontem até ${hhmm(agora)}`, rotulo: `Hoje até ${hhmm(agora)}` };
   }
+  // 7 ou 14 dias completos (até ontem), contra o mesmo número de dias logo antes.
+  // Hoje fica de fora para não comparar um dia pela metade com dias inteiros.
   const n = ui.periodo === "7d" ? 7 : 14;
-  const sel = dias.slice(-n);
+  const sel = dias.slice(-1 - n, -1);
   return {
-    sel, atual: agregar(sel), ant: n === 7 ? agregar(dias.slice(0, 7)).tot : null,
-    comp: n === 7 ? "os 7 dias anteriores" : "", rotulo: `De ${ddmm(sel[0].t)} a ${ddmm(sel[sel.length - 1].t)}, com hoje até ${hhmm(agora)}`
+    sel, atual: agregar(sel), ant: agregar(dias.slice(-1 - 2 * n, -1 - n)).tot,
+    comp: `os ${n} dias anteriores`, rotulo: `De ${ddmm(sel[0].t)} a ${ddmm(sel[sel.length - 1].t)}, dias completos`
   };
 }
 
@@ -865,15 +869,16 @@ function viewGeral() {
   const dias = diasMetricas();
   const rc = recorte(dias);
   const r = rc.atual, a = r.tot, ant = rc.ant;
-  const nSel = rc.sel.length;
+  const nSel = ui.periodo === "hoje" ? 0 : rc.sel.length;
+  const ult14 = dias.slice(-15, -1);
   const risco = state.produtos.map(p => ({ p, s: situacao(p) })).filter(x => x.s.rank <= 2).sort((x, y) => x.s.rank - y.s.rank || cobertura(x.p) - cobertura(y.p));
   const dataLonga = cap(new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
   const tk = ticket(a), mp = margemPct(a);
   const kpis = [
-    ["Faturamento", brl.format(a.fat), deltaHTML(a.fat, ant && ant.fat, rc.comp), sparkHTML(dias.slice(0, -1).map(d => d.tot.fat), nSel - 1)],
-    ["Pedidos", nf.format(Math.round(a.ped)), deltaHTML(Math.round(a.ped), ant && Math.round(ant.ped), rc.comp), sparkHTML(dias.slice(0, -1).map(d => d.tot.ped), nSel - 1)],
-    ["Ticket médio", tk === null ? "—" : brl.format(tk), deltaHTML(tk, ant && ticket(ant), rc.comp), sparkHTML(dias.map(d => ticket(d.tot)), nSel)],
-    ["Margem após custo e taxas", mp === null ? "—" : pct.format(mp), deltaHTML(mp, ant && margemPct(ant), rc.comp, true), sparkHTML(dias.map(d => margemPct(d.tot)), nSel)]
+    ["Faturamento", brl.format(a.fat), deltaHTML(a.fat, ant && ant.fat, rc.comp), sparkHTML(ult14.map(d => d.tot.fat), nSel)],
+    ["Pedidos", nf.format(Math.round(a.ped)), deltaHTML(Math.round(a.ped), ant && Math.round(ant.ped), rc.comp), sparkHTML(ult14.map(d => d.tot.ped), nSel)],
+    ["Ticket médio", tk === null ? "—" : brl.format(tk), deltaHTML(tk, ant && ticket(ant), rc.comp), sparkHTML(ult14.map(d => ticket(d.tot)), nSel)],
+    ["Margem após custo e taxas", mp === null ? "—" : pct.format(mp), deltaHTML(mp, ant && margemPct(ant), rc.comp, true), sparkHTML(ult14.map(d => margemPct(d.tot)), nSel)]
   ];
   const tituloGraf = ui.periodo === "hoje" ? "Faturamento acumulado por hora" : "Faturamento por canal";
   const legenda = ui.periodo === "hoje"
@@ -893,11 +898,11 @@ function viewGeral() {
       <div class="seg" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, l]) => `<button type="button" data-acao="periodo" data-id="${k}" aria-pressed="${ui.periodo === k}">${l}</button>`).join("")}</div>
       <p class="filter-note">${esc(rc.rotulo)}</p>
     </div>
-    <dl class="kpis">${kpis.map(([rot, val, delta, spark]) => `<div class="kpi"><dt>${esc(rot)}</dt><dd><span class="kpi-v">${val}</span>${delta || (ui.periodo === "14d" ? `<p class="delta">Todo o histórico disponível</p>` : "")}${spark}</dd></div>`).join("")}</dl>
+    <dl class="kpis">${kpis.map(([rot, val, delta, spark]) => `<div class="kpi"><dt>${esc(rot)}</dt><dd><span class="kpi-v">${val}</span>${delta}${spark}</dd></div>`).join("")}</dl>
     <div class="grid-main">
       <section class="panel" aria-labelledby="graf-t">
         <div class="panel-head">
-          <div><h2 id="graf-t">${tituloGraf}</h2><p>${ui.periodo === "hoje" ? "Comparado com ontem, hora a hora" : esc(PERIODOS[ui.periodo])}</p></div>
+          <div><h2 id="graf-t">${tituloGraf}</h2><p>${ui.periodo === "hoje" ? "Comparado com ontem, hora a hora" : `${esc(PERIODOS[ui.periodo])} completos, até ontem`}</p></div>
           ${legenda}
         </div>
         <div class="panel-body"><div class="chart-wrap">${grafico}

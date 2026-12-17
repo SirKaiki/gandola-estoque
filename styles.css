@@ -166,6 +166,7 @@ a { color: inherit; }
 .btn.small { padding: 5px 10px; font-size: 13px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); }
+.live-ic { display: none; width: 14px; height: 14px; flex: none; }
 .live-btn[aria-pressed="true"] { border-color: var(--good); color: var(--good); background: var(--good-bg); }
 .live-btn[aria-pressed="true"] .live-dot { background: var(--good); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
@@ -552,6 +553,12 @@ button.var-chip:hover { border-color: var(--ink-3); }
 .theme-menu button[aria-checked="true"]::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); margin-left: auto; }
 .theme-menu .theme-note { font-size: 12px; color: var(--ink-3); padding: 4px 10px 2px; margin: 0; }
 
+/* ---------- Página 404 ---------- */
+.landing main.notfound { max-width: 640px; padding-top: 96px; padding-bottom: 96px; margin-left: max(0px, calc((100% - 1180px) / 2)); }
+.notfound h1 { font-size: 44px; line-height: 1.08; letter-spacing: -.03em; }
+.notfound .lead { margin: 16px 0 28px; }
+@media (max-width: 560px) { .landing main.notfound { padding-top: 56px; margin-left: 0; } .notfound h1 { font-size: 34px; } }
+
 /* ---------- Tour guiado ---------- */
 .tour-spot {
   position: fixed; z-index: 64; pointer-events: none; border-radius: var(--r-md);
@@ -652,7 +659,9 @@ a.btn { text-decoration: none; }
   .tabs { display: none; }
   .topbar-in { padding: 0 16px; gap: 12px; }
   .live-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .live-btn { padding: 8px 10px; }
+  .live-btn { padding: 8px 10px; gap: 4px; }
+  .live-ic { display: block; }
+  .live-btn[aria-pressed="false"] .live-dot { display: none; }
   .demo-bar { padding: 10px 16px 0; }
   main { padding: 16px 16px 108px; }
   h1 { font-size: 26px; }
