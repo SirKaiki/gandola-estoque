@@ -15,6 +15,7 @@ Site estático, **sem build e sem dependências em tempo de execução**:
 - `styles.css`: todos os estilos e os tokens de design em `:root`.
 - `app.js`: todo o JavaScript num IIFE, com dados de exemplo, estado, cálculos, telas, eventos e simulação.
 - `og.png`: prévia de link 1200×630, gerada por `scripts/make_og.py` a partir de `scripts/og/og.html`.
+- `termos.html` e `privacidade.html`: páginas legais de um protótipo (dados fictícios, nada coletado, marcas de terceiros). O rodapé completo (`.site-foot`) está repetido em `index.html` e nessas duas páginas: altere os três juntos. O app tem um rodapé compacto (`.app-foot`). Contato, razão social e CNPJ ficam de fora até existirem de verdade.
 - `404.html`: página de erro do GitHub Pages. Usa caminhos absolutos com `/gandola-estoque/` (a CSP proíbe `<base>`); troque o prefixo se o repositório for renomeado.
 - `docs/`: imagens do README, geradas por `scripts/make_screens.py`. Gere de novo quando o visual mudar.
 - `.github/workflows/smoke.yml`: roda o teste de fumaça a cada push, com o site servido em `/gandola-estoque/`.

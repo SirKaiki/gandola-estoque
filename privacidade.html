@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacidade — Cais</title>
+<meta name="description" content="Como o Cais trata dados nesta versão de demonstração: nada é coletado nem enviado, tudo fica no seu navegador.">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B1721" media="(prefers-color-scheme: dark)">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
+<meta name="referrer" content="no-referrer">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+</head>
+<body class="landing">
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="./" aria-label="Cais, início">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7c8 0 10 9 12 9M4 13c6 0 8 3 12 3M4 19c6 0 8-3 12-3M4 25c8 0 10-9 12-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="16" y="11" width="12" height="10" rx="2.5" fill="currentColor"/></svg>
+      <span>Cais</span>
+    </a>
+    <div class="top-actions"><a class="btn primary" href="app.html#visao-geral">Abrir demo</a></div>
+  </div>
+</header>
+
+<main id="conteudo" class="legal" tabindex="-1">
+  <h1>Privacidade</h1>
+  <p class="legal-date">Última atualização: 17 de dezembro de 2026</p>
+
+  <p class="legal-lead">Nesta versão de demonstração, o Cais não coleta, não envia e não guarda dados pessoais em servidor nenhum. Tudo o que você faz na demo fica no seu navegador.</p>
+
+  <h2>O que fica no seu navegador</h2>
+  <p>Para a demo lembrar o que você fez, três informações ficam no armazenamento local do navegador (<code>localStorage</code>):</p>
+  <ul>
+    <li>os dados da loja de exemplo e as alterações que você fizer, como vendas simuladas, pedidos enviados e compras recebidas;</li>
+    <li>o tema escolhido: claro, escuro ou automático;</li>
+    <li>se você já viu o tour guiado.</li>
+  </ul>
+  <p>Essas informações não saem do seu aparelho. Para apagá-las, use "Restaurar dados de exemplo" na demo ou limpe os dados deste site nas configurações do navegador.</p>
+
+  <h2>Cookies e rastreamento</h2>
+  <p>O Cais não usa cookies, ferramentas de análise, pixels de anúncio nem serviços de terceiros. Fontes, ícones e imagens são servidos pelo próprio site, e o navegador é instruído a não enviar o endereço de origem quando você sai daqui.</p>
+
+  <h2>Arquivos que você importa</h2>
+  <p>Planilhas CSV importadas na demo são lidas e processadas no próprio navegador. O arquivo não é enviado para lugar nenhum. Os relatórios exportados também são gerados no navegador.</p>
+
+  <h2 id="seguranca">Segurança</h2>
+  <ul>
+    <li>Uma política de segurança de conteúdo (CSP) só permite scripts, estilos e fontes do próprio site.</li>
+    <li>Todo texto exibido passa por escape, o que impede a injeção de código pela página.</li>
+    <li>Os dados guardados no navegador são conferidos campo a campo antes de usados; dados alterados ou corrompidos são descartados.</li>
+    <li>Relatórios exportados são protegidos contra injeção de fórmulas em planilhas.</li>
+  </ul>
+
+  <h2>Na versão comercial</h2>
+  <p>Quando o Cais tiver contas de usuário e integrações com os marketplaces, esta política será atualizada para descrever quais dados são tratados, com que finalidade, por quanto tempo e como exercer seus direitos, conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
+</main>
+
+<footer class="site-foot">
+  <div class="site-foot-in">
+    <div class="foot-brand">
+      <a class="brand" href="./" aria-label="Cais, início"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 7c8 0 10 9 12 9M4 13c6 0 8 3 12 3M4 19c6 0 8-3 12-3M4 25c8 0 10-9 12-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="16" y="11" width="12" height="10" rx="2.5" fill="currentColor"/></svg><span>Cais</span></a>
+      <p>Um estoque só para todos os seus canais de venda.</p>
+    </div>
+    <nav class="foot-cols" aria-label="Rodapé">
+      <div><h2>Produto</h2><ul><li><a href="app.html#visao-geral">Abrir demo</a></li><li><a href="./#como-funciona">Como funciona</a></li><li><a href="app.html#canais">Canais conectados</a></li></ul></div>
+      <div><h2>Legal</h2><ul><li><a href="termos.html">Termos de uso</a></li><li><a href="privacidade.html">Privacidade</a></li><li><a href="privacidade.html#seguranca">Segurança</a></li></ul></div>
+    </nav>
+  </div>
+  <div class="site-foot-bottom">
+    <p>© 2026 Cais. Todos os direitos reservados.</p>
+    <p>Protótipo com dados fictícios. Mercado Livre, Shopee, Amazon, Magalu e TikTok Shop são marcas de seus respectivos donos, sem vínculo com o Cais.</p>
+  </div>
+</footer>
+</body>
+</html>

@@ -216,6 +216,23 @@ with sync_playwright() as p:
     if not pg.locator("#live-btn .live-ic").is_visible(): problemas.append("celular: botão Vendas ao vivo sem ícone")
     pg.close()
 
+    # Rodapé e páginas legais: links funcionam, sem rolagem horizontal a 360 px
+    for vp in [{"width": 1440, "height": 900}, {"width": 360, "height": 740}]:
+        pg = ctx.new_page(); pg.set_viewport_size(vp)
+        pg.on("console", lambda m: problemas.append(f"legal console {m.type}: {m.text}") if m.type in ("error", "warning") else None)
+        pg.on("pageerror", lambda e: problemas.append(f"legal erro JS: {e}"))
+        for pagina, titulo in [("termos.html", "Termos de uso"), ("privacidade.html", "Privacidade")]:
+            pg.goto(URL); pg.evaluate("localStorage.setItem('cais-tour', 'visto')")
+            pg.locator(f".site-foot a[href='{pagina}']").first.click(); pg.wait_for_load_state(); pg.wait_for_timeout(200)
+            if pg.locator("h1").inner_text() != titulo: problemas.append(f"rodapé: link para {pagina} não abriu a página certa")
+            if pg.evaluate("document.documentElement.scrollWidth > window.innerWidth"): problemas.append(f"{vp['width']} px: rolagem horizontal em {pagina}")
+            pg.screenshot(path=f"{OUT}/{vp['width']}-{pagina.replace('.html', '')}.png", full_page=True)
+        pg.goto(APP + "#estoque"); pg.wait_for_timeout(300)
+        pg.evaluate("window.scrollTo(0, document.body.scrollHeight)"); pg.wait_for_timeout(200)
+        if not pg.locator(".app-foot a[href='termos.html']").is_visible(): problemas.append(f"{vp['width']} px: rodapé do app escondido")
+        pg.screenshot(path=f"{OUT}/{vp['width']}-app-rodape.png")
+        pg.close()
+
     # Página 404 (só quando o site está sob /gandola-estoque/, como no GitHub Pages)
     if URL.rstrip("/").endswith("/gandola-estoque"):
         pg = ctx.new_page()
